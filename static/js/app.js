@@ -1,5 +1,5 @@
-import { loadState, saveState, clearState } from "./store.js";
-import * as api from "./api.js";
+import { loadState, saveState, clearState } from "./store.js?v=2";
+import * as api from "./api.js?v=2";
 import {
   speechSupported,
   createRecognizer,
@@ -7,7 +7,7 @@ import {
   stopSpeaking,
   startMeter,
   dictate,
-} from "./voice.js";
+} from "./voice.js?v=2";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -920,7 +920,7 @@ function init() {
   setMutedUI();
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=2").catch(() => {});
   }
 
   if (state.profile.onboarded) {

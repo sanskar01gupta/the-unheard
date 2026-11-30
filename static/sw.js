@@ -1,6 +1,6 @@
 /* The Unheard — minimal offline shell. Never caches API replies or private data. */
 
-const CACHE = "unheard-shell-v1";
+const CACHE = "unheard-shell-v2";
 const SHELL = [
   "/",
   "/manifest.webmanifest",
@@ -40,13 +40,14 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Network first: a new deploy must never be hidden behind an old cached file.
   event.respondWith(
-    caches.match(request).then((cached) => cached || fetch(request).then((response) => {
+    fetch(request).then((response) => {
       if (response.ok && url.origin === self.location.origin) {
         const copy = response.clone();
         caches.open(CACHE).then((cache) => cache.put(request, copy));
       }
       return response;
-    }))
+    }).catch(() => caches.match(request))
   );
 });
