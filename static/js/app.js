@@ -1,5 +1,5 @@
-import { loadState, saveState, clearState } from "./store.js?v=2";
-import * as api from "./api.js?v=2";
+import { loadState, saveState, clearState } from "./store.js?v=3";
+import * as api from "./api.js?v=3";
 import {
   speechSupported,
   createRecognizer,
@@ -7,7 +7,7 @@ import {
   stopSpeaking,
   startMeter,
   dictate,
-} from "./voice.js?v=2";
+} from "./voice.js?v=3";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -126,8 +126,8 @@ function syncProfileUI() {
 function greet() {
   const name = displayName();
   $("#home-greeting").textContent = name
-    ? `Hey ${name}, good to have you here.`
-    : "Good to have you here.";
+    ? `Good evening, ${name}.`
+    : "Good evening.";
 }
 
 function speakLang() {
@@ -347,9 +347,11 @@ function addTurn(role, text) {
     replay.addEventListener("click", () => {
       state.speaking = true;
       setStatus("Speaking…");
+      $("#live-hint").textContent = "Tap the mic to interrupt.";
       speak(text, { lang: speakLang() }).then(() => {
         state.speaking = false;
         setStatus("I'm listening…");
+        $("#live-hint").textContent = "Speak naturally. English, Hindi or Hinglish.";
       });
     });
 
@@ -588,8 +590,10 @@ async function sendToAI(text) {
   if (!state.muted) {
     state.speaking = true;
     setStatus("Speaking…");
+    $("#live-hint").textContent = "Tap the mic to interrupt.";
     await speak(data.reply, { lang: speakLang() });
     state.speaking = false;
+    $("#live-hint").textContent = "Speak naturally. English, Hindi or Hinglish.";
   }
 
   if (state.active) beginListening();
@@ -653,7 +657,7 @@ function renderReflection(data, readOnly) {
     : "Thank you for sharing that with me.";
   $("#reflect-sub").textContent = readOnly
     ? formatDate(data.date || new Date().toISOString())
-    : "Would you like to keep a note of today's conversation?";
+    : "Sometimes saying something out loud is a good place to begin.";
 
   const list = $("#reflect-lines");
   list.innerHTML = "";
@@ -663,7 +667,7 @@ function renderReflection(data, readOnly) {
     list.appendChild(li);
   });
 
-  $("#btn-reflect-save").textContent = readOnly ? "Close" : "Save reflection";
+  $("#btn-reflect-save").textContent = readOnly ? "Close" : "Save this reflection";
   $("#btn-reflect-later").hidden = readOnly;
   $("#btn-reflect-discard").hidden = readOnly;
 }
@@ -920,7 +924,7 @@ function init() {
   setMutedUI();
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=2").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=3").catch(() => {});
   }
 
   if (state.profile.onboarded) {

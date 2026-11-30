@@ -1,15 +1,15 @@
 /* The Unheard — minimal offline shell. Never caches API replies or private data. */
 
-const CACHE = "unheard-shell-v2";
+const CACHE = "unheard-shell-v3";
 const SHELL = [
   "/",
   "/manifest.webmanifest",
-  "/static/css/tokens.css",
-  "/static/css/app.css",
-  "/static/js/store.js",
-  "/static/js/api.js",
-  "/static/js/voice.js",
-  "/static/js/app.js",
+  "/static/css/tokens.css?v=3",
+  "/static/css/app.css?v=3",
+  "/static/js/store.js?v=3",
+  "/static/js/api.js?v=3",
+  "/static/js/voice.js?v=3",
+  "/static/js/app.js?v=3",
   "/static/icons/icon-192.png",
   "/static/icons/icon-512.png",
 ];
