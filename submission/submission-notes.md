@@ -4,20 +4,20 @@
 - GitHub: https://github.com/sanskar01gupta/the-unheard
 - YouTube demo: `[paste after upload - public or unlisted, max 3 minutes]`
 - Pitch deck PDF: `submission/The-Unheard-Pitch-Deck.pdf` (8 slides, 13 KB, text-based)
-- Live link: optional - leave blank unless you host it yourself
+- Live link: optional - Vercel deployment prepared in `pyproject.toml`; paste URL once the live check passes
 
 ## Form fields to fill
 | Field | Value |
 | --- | --- |
 | Build type | New idea (choose "Extension of Round 1 idea" only if your Round 1 idea was The Unheard) |
 | Project name | The Unheard |
-| Theme | Healthcare access (best fit: emotional wellbeing and access to support). Alternative: Everyday access for all |
-| State | `[your state]` |
-| Team member | `[Student / Working]` - `[college / company name]` |
+| Theme | Healthcare access |
+| State | Uttar Pradesh |
+| Team member | Working - `[company name]` |
 | GitHub URL | https://github.com/sanskar01gupta/the-unheard |
 | YouTube URL | `[after upload]` |
 | Deck PDF | submission/The-Unheard-Pitch-Deck.pdf |
-| Live link | Optional - blank is fine |
+| Live link | Optional - Vercel URL once verified, otherwise blank |
 
 ## Build requirement check
 - Public repo - confirmed
@@ -31,9 +31,9 @@
 - Deck PDF <= 10 MB, text not images - confirmed (13 KB, selectable text)
 
 ## Still to do before submitting
-1. Record the demo video using `demo-video-script.md` and upload it to YouTube.
-2. Verify Docker on a fresh clone (see below).
-3. Fill the two `[...]` fields above and paste the YouTube URL.
+1. Record the demo video using `demo-video-script.md` and upload it to YouTube (public or unlisted, <= 3 min).
+2. Verify Docker on a fresh clone (see below). This is the only build check not yet done locally.
+3. Fill the company name and paste the YouTube URL. If the Vercel live link works, paste that too.
 4. Submit once before 30 Nov, 11:59 pm. Keep everything public until 2 Dec.
 
 ## Fresh-clone friend test
