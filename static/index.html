@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B1220" />
+  <meta name="description" content="A private space where you can speak freely and be heard." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>The Unheard</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="stylesheet" href="/static/css/tokens.css" />
+  <link rel="stylesheet" href="/static/css/app.css" />
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+
+  <main class="app" id="app">
+
+    <!-- A · WELCOME -->
+    <section class="screen screen--welcome is-active" id="s-welcome" aria-labelledby="welcome-title">
+      <div class="brand">THE UNHEARD</div>
+      <div class="welcome-copy">
+        <h1 id="welcome-title">Some things are easier to say when nobody is judging.</h1>
+        <p class="lede">A private space where you can speak freely, untangle your thoughts, and be yourself.</p>
+        <p class="fine">No judgment. No pressure. Just someone willing to listen.</p>
+      </div>
+      <div class="stack-end">
+        <button class="btn btn--primary" id="btn-start">Let&rsquo;s get started</button>
+        <p class="fine fine--center">No account. Nothing recorded. You can delete anything.</p>
+      </div>
+    </section>
+
+    <!-- B · ONBOARDING (one question at a time) -->
+    <section class="screen screen--onboard" id="s-onboard" aria-labelledby="onboard-q1">
+      <div class="topbar">
+        <button class="icon-btn" id="btn-onboard-back" aria-label="Back" hidden>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="dots" id="onboard-dots" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div>
+        <button class="text-btn" id="btn-onboard-skip">Skip</button>
+      </div>
+
+      <div class="onboard-step is-active" data-step="1">
+        <p class="eyebrow">A LITTLE ABOUT YOU</p>
+        <h2 id="onboard-q1">Before we begin, I&rsquo;d love to know a little about you.</h2>
+        <p class="lede">There&rsquo;s no right or wrong answer. Share only what you&rsquo;re comfortable sharing.</p>
+        <label class="field">
+          <span>What should I call you?</span>
+          <span class="field-row">
+            <input class="js-name" id="in-name" type="text" autocomplete="given-name" placeholder="Your name" maxlength="40" />
+            <button class="field-mic" id="btn-onboard-voice" type="button" aria-label="Say your name" title="Say it instead">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            </button>
+          </span>
+        </label>
+      </div>
+
+      <div class="onboard-step" data-step="2">
+        <p class="eyebrow">YOUR DAYS</p>
+        <h2>What do you do?</h2>
+        <p class="lede">This helps me understand the shape of your days.</p>
+        <div class="chips chips--wrap" data-group="occupation" data-mode="single">
+          <button class="chip" data-value="Working professional">Working professional</button>
+          <button class="chip" data-value="Business owner">Business owner</button>
+          <button class="chip" data-value="Student">Student</button>
+          <button class="chip" data-value="Between things">Between things</button>
+        </div>
+      </div>
+
+      <div class="onboard-step" data-step="3">
+        <p class="eyebrow">YOUR MIND</p>
+        <h2>What usually occupies your mind?</h2>
+        <p class="lede">Pick as many as feel true. Or none.</p>
+        <div class="chips chips--wrap" data-group="focus" data-mode="multi">
+          <button class="chip" data-value="Career">Career</button>
+          <button class="chip" data-value="Relationships">Relationships</button>
+          <button class="chip" data-value="Family">Family</button>
+          <button class="chip" data-value="Money">Money</button>
+          <button class="chip" data-value="Personal growth">Personal growth</button>
+          <button class="chip" data-value="Health">Health</button>
+        </div>
+      </div>
+
+      <div class="onboard-step" data-step="4">
+        <p class="eyebrow">YOUR LANGUAGE</p>
+        <h2>How do you prefer to talk?</h2>
+        <p class="lede">Speak in whatever feels natural. You can change this later.</p>
+        <div class="chips chips--wrap" data-group="language" data-mode="single">
+          <button class="chip" data-value="en-IN">English</button>
+          <button class="chip" data-value="hi-IN">हिंदी</button>
+          <button class="chip" data-value="hinglish">Hinglish</button>
+        </div>
+      </div>
+
+      <div class="stack-end">
+        <button class="btn btn--primary" id="btn-onboard-next">Continue</button>
+      </div>
+    </section>
+
+    <!-- C · HOME -->
+    <section class="screen screen--tab" id="s-home" aria-labelledby="home-title">
+      <header class="home-head">
+        <div class="brand brand--sm">THE UNHEARD</div>
+        <p class="greeting" id="home-greeting">Good to have you here.</p>
+        <h1 id="home-title">What&rsquo;s on your mind today?</h1>
+      </header>
+
+      <div class="mic-zone">
+        <button class="mic" id="btn-mic" aria-label="Start a conversation">
+          <span class="mic-ring" aria-hidden="true"></span>
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+            <path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>
+          </svg>
+        </button>
+        <p class="mic-label">Start a conversation</p>
+        <p class="fine fine--center">Take your time. I&rsquo;m listening.</p>
+      </div>
+
+    </section>
+
+    <!-- D · JUST LISTEN MODE -->
+    <section class="screen screen--live" id="s-live" aria-labelledby="live-status">
+      <div class="live-top">
+        <p class="status" id="live-status">Listening</p>
+        <p class="timer" id="live-timer">00:00</p>
+      </div>
+
+      <div class="orb" id="orb" aria-hidden="true">
+        <div class="orb-glow"></div>
+        <div class="wave" id="wave">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+      </div>
+
+      <div class="live-thread" id="live-thread" aria-live="polite"></div>
+      <p class="live-interim" id="live-interim"></p>
+      <p class="hint" id="live-hint">Speak naturally. English, Hindi or Hinglish.</p>
+
+      <div class="live-controls">
+        <button class="ctl ctl--ghost" id="btn-mute" aria-pressed="false" title="Mute the voice">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+        </button>
+        <button class="ctl ctl--mic" id="btn-live-mic" aria-label="Pause listening">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+            <path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>
+          </svg>
+        </button>
+        <button class="ctl ctl--ghost" id="btn-end" title="End conversation">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg>
+        </button>
+      </div>
+
+      <div class="text-fallback" id="text-fallback" hidden>
+        <form id="text-form">
+          <input id="in-text" type="text" placeholder="Type it instead…" autocomplete="off" maxlength="1000" />
+          <button class="btn btn--primary btn--sm" type="submit">Send</button>
+        </form>
+        <button class="text-btn text-btn--center" id="btn-retry-voice" type="button" hidden>Try voice again</button>
+      </div>
+    </section>
+
+    <!-- E · REFLECTION -->
+    <section class="screen screen--reflection" id="s-reflection" aria-labelledby="reflect-title">
+      <div class="topbar topbar--plain">
+        <button class="icon-btn" id="btn-reflect-close" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+
+      <div class="reflect-head">
+        <p class="eyebrow">TODAY&rsquo;S NOTE</p>
+        <h2 id="reflect-title">Thank you for sharing that with me.</h2>
+        <p class="lede" id="reflect-sub">Would you like to keep a note of today&rsquo;s conversation?</p>
+      </div>
+
+      <div class="reflect-card">
+        <ul id="reflect-lines"></ul>
+      </div>
+
+      <div class="stack-end">
+        <button class="btn btn--primary" id="btn-reflect-save">Save reflection</button>
+        <button class="btn btn--ghost" id="btn-reflect-later">Add something to discuss later</button>
+        <button class="text-btn text-btn--center" id="btn-reflect-discard">Finish without saving</button>
+      </div>
+    </section>
+
+    <!-- F · MY THOUGHTS -->
+    <section class="screen screen--tab" id="s-thoughts" aria-labelledby="thoughts-title">
+      <header class="tab-head">
+        <h1 id="thoughts-title">My thoughts</h1>
+        <p class="lede">Things you want to come back to.</p>
+      </header>
+      <div class="thought-list" id="thoughts-list"></div>
+      <div class="empty" id="thoughts-empty" hidden>
+        <p>Nothing saved yet.</p>
+        <p class="fine">Park a thought here and it will wait for you.</p>
+      </div>
+      <div class="stack-end">
+        <button class="btn btn--primary" id="btn-new-thought">Add a thought</button>
+      </div>
+    </section>
+
+    <!-- G · HISTORY -->
+    <section class="screen screen--tab" id="s-history" aria-labelledby="history-title">
+      <header class="tab-head">
+        <h1 id="history-title">History</h1>
+        <p class="lede">Conversations you chose to keep.</p>
+      </header>
+      <div class="history-list" id="history-list"></div>
+      <div class="empty" id="history-empty" hidden>
+        <p>Nothing here yet.</p>
+        <p class="fine">Whatever you keep will show up in this space.</p>
+      </div>
+    </section>
+
+    <!-- H · PROFILE -->
+    <section class="screen screen--tab" id="s-profile" aria-labelledby="profile-title">
+      <header class="tab-head">
+        <h1 id="profile-title">Profile</h1>
+        <p class="lede">Small settings. Nothing you have to manage.</p>
+      </header>
+
+      <div class="panel">
+        <label class="field">
+          <span>What should I call you?</span>
+          <input class="js-name" id="profile-name" type="text" maxlength="40" placeholder="Your name" />
+        </label>
+        <div class="field">
+          <span>How do you prefer to talk?</span>
+          <div class="chips chips--wrap" data-group="language" data-mode="single">
+            <button class="chip" data-value="en-IN">English</button>
+            <button class="chip" data-value="hi-IN">हिंदी</button>
+            <button class="chip" data-value="hinglish">Hinglish</button>
+          </div>
+        </div>
+        <div class="field">
+          <span>What do you do?</span>
+          <div class="chips chips--wrap" data-group="occupation" data-mode="single">
+            <button class="chip" data-value="Working professional">Working professional</button>
+            <button class="chip" data-value="Business owner">Business owner</button>
+            <button class="chip" data-value="Student">Student</button>
+            <button class="chip" data-value="Between things">Between things</button>
+          </div>
+        </div>
+        <div class="field">
+          <span>What usually occupies your mind?</span>
+          <div class="chips chips--wrap" data-group="focus" data-mode="multi">
+            <button class="chip" data-value="Career">Career</button>
+            <button class="chip" data-value="Relationships">Relationships</button>
+            <button class="chip" data-value="Family">Family</button>
+            <button class="chip" data-value="Money">Money</button>
+            <button class="chip" data-value="Personal growth">Personal growth</button>
+            <button class="chip" data-value="Health">Health</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2 class="panel-title">Install</h2>
+        <p class="fine">Add The Unheard to your home screen so it opens like an app, without the browser around it.</p>
+        <button class="btn btn--ghost btn--sm btn--full" id="btn-install">Install app</button>
+        <p class="fine" id="install-note">On iPhone: Share &rarr; Add to Home Screen.</p>
+      </div>
+
+      <div class="panel">
+        <h2 class="panel-title">Privacy</h2>
+        <p class="fine">Your conversations are processed to reply to you and are not stored on a server. Reflections and thoughts live only in this browser. Deleting them here deletes them for good.</p>
+        <button class="btn btn--danger btn--sm btn--full" id="btn-delete-data">Delete all my data</button>
+      </div>
+
+      <p class="fine fine--center version">The Unheard &middot; prototype</p>
+    </section>
+
+    <!-- bottom navigation -->
+    <nav class="nav" id="nav" aria-label="Main" hidden>
+      <div class="nav-tertiary" aria-label="More">
+        <button class="tertiary-link" data-tab="thoughts">Things on my mind</button>
+        <span aria-hidden="true">·</span>
+        <button class="tertiary-link" data-tab="history">Previous conversations</button>
+      </div>
+      <div class="nav-primary">
+        <button class="nav-item is-active" data-tab="home" aria-label="Home">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>
+          <span>Home</span>
+        </button>
+        <button class="nav-item" data-tab="profile" aria-label="Profile">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg>
+          <span>Profile</span>
+        </button>
+      </div>
+    </nav>
+  </main>
+
+  <!-- add-thought sheet -->
+  <div class="sheet" id="sheet-thought" hidden>
+    <div class="sheet-backdrop" id="sheet-backdrop"></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <h2 id="sheet-title">Add a thought</h2>
+      <p class="fine">Something you want to come back to. No pressure to explain it.</p>
+      <textarea id="thought-input" rows="3" maxlength="300" placeholder="I want to talk about…"></textarea>
+      <div class="sheet-mic-row">
+        <button class="field-mic" id="btn-thought-voice" type="button" aria-label="Dictate a thought" title="Dictate a thought">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        </button>
+        <span>Say it instead</span>
+      </div>
+      <div class="sheet-actions">
+        <button class="btn btn--ghost btn--sm" id="btn-thought-cancel">Cancel</button>
+        <button class="btn btn--primary btn--sm" id="btn-thought-save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

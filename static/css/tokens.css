@@ -1,0 +1,56 @@
+:root {
+  /* colour */
+  --bg: #0B1220;
+  --bg-2: #0E1626;
+  --surface: #151C2B;
+  --surface-2: #1E2739;
+  --surface-3: #26314A;
+  --line: rgba(243, 241, 236, 0.09);
+  --line-strong: rgba(243, 241, 236, 0.16);
+
+  --text: #F3F1EC;
+  --muted: #9AA3B2;
+  --muted-2: #6E7787;
+
+  --accent: #7C9CFF;
+  --accent-2: #A78BFA;
+  --accent-ink: #0A1020;
+
+  /* type scale */
+  --text-xs: 11px;
+  --text-sm: 12.5px;
+  --text-base: 15px;
+  --text-md: 17px;
+  --text-lg: 20px;
+  --text-xl: 26px;
+  --text-2xl: 30px;
+
+  /* spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 22px;
+  --space-6: 30px;
+  --space-7: 40px;
+
+  /* radii */
+  --r-xs: 10px;
+  --r-sm: 14px;
+  --r-md: 18px;
+  --r-lg: 26px;
+  --r-pill: 999px;
+
+  /* elevation */
+  --shadow-1: 0 2px 12px rgba(0, 0, 0, 0.22);
+  --shadow-2: 0 16px 44px rgba(0, 0, 0, 0.42);
+  --shadow-accent: 0 16px 38px rgba(108, 140, 245, 0.26);
+
+  --pad: 22px;
+  --nav-h: 66px;
+  --ease: cubic-bezier(0.22, 0.71, 0.29, 1);
+  --dur: 0.32s;
+
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Inter, Manrope,
+    Roboto, "Helvetica Neue", Arial, sans-serif;
+}

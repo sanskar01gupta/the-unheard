@@ -1,0 +1,13 @@
+services:
+  unheard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: the-unheard
+    ports:
+      - "8000:8000"
+    environment:
+      LLM_PROVIDER: ${LLM_PROVIDER:-none}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+    restart: unless-stopped
