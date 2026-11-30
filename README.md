@@ -2,9 +2,9 @@
 
 **A private, voice-first listening companion.**
 
-Some things are easier to say when nobody is judging. The Unheard is a mobile-first
-web app for people — particularly Indian men in midlife — who carry work pressure,
-family strain and distance from the people closest to them, but never say it out loud.
+The Unheard is building a private, voice-first space for men who find it difficult
+to talk openly — helping them express and understand their thoughts through
+empathetic listening, not unsolicited advice.
 
 It is **not** a therapist, a chatbot, or a problem-solver. It listens, reflects back
 what it heard, and helps the person articulate what they have not been able to say.
