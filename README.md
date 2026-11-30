@@ -50,8 +50,8 @@ uvicorn backend.main:app --host 0.0.0.0 --port 8000
 
 ### On Vercel (optional live link)
 
-`api/index.py` adapts the same FastAPI app to Vercel's Python runtime. The
-Docker path is unchanged. No environment variables are needed.
+`pyproject.toml` points Vercel's native FastAPI preset at `backend.main:app`.
+The Docker path is unchanged. No environment variables are needed.
 
 ```bash
 npm i -g vercel
