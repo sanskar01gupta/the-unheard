@@ -1,5 +1,5 @@
-import { loadState, saveState, clearState } from "./store.js?v=3";
-import * as api from "./api.js?v=3";
+import { loadState, saveState, clearState } from "./store.js?v=11";
+import * as api from "./api.js?v=11";
 import {
   speechSupported,
   createRecognizer,
@@ -7,7 +7,11 @@ import {
   stopSpeaking,
   startMeter,
   dictate,
-} from "./voice.js?v=3";
+  voiceName,
+  primeSpeech,
+  isMobile,
+  isWebKit,
+} from "./voice.js?v=11";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -30,11 +34,16 @@ const state = {
   liveSince: 0,
   lastSpeech: 0,
   hintLevel: 0,
+  startNudge: 0,
+  hasSpoken: false,
   draft: null,
   recognizer: null,
   stopMeter: null,
   quickRecognizer: null,
 };
+
+// A companion voice, not a stranger's default. Male unless they choose otherwise.
+if (!state.profile.voice) state.profile.voice = "male";
 
 const TABS = {
   home: "s-home",
@@ -47,6 +56,7 @@ const TABS = {
 
 function show(screenId) {
   $$(".screen").forEach((el) => el.classList.toggle("is-active", el.id === screenId));
+  document.body.dataset.screen = screenId;
 
   const isTab = Object.values(TABS).includes(screenId);
   $("#nav").hidden = !isTab;
@@ -90,11 +100,16 @@ function displayName() {
 }
 
 function collectProfile() {
+  // Only read the screen the person is actually looking at. Onboarding and
+  // Profile both hold copies of the same chip groups; stale hidden chips must
+  // never overwrite a fresh choice.
   $$(".js-name").forEach((input) => {
+    if (!input.closest(".screen.is-active")) return;
     if (input.value.trim()) state.profile.name = input.value.trim();
   });
 
   $$(".chips").forEach((group) => {
+    if (!group.closest(".screen.is-active")) return;
     const key = group.dataset.group;
     const on = Array.from(group.querySelectorAll(".chip.is-on")).map((c) => c.dataset.value);
     if (group.dataset.mode === "multi") {
@@ -136,6 +151,31 @@ function speakLang() {
   return lang;
 }
 
+function voiceGender() {
+  return state.profile.voice === "female" ? "female" : "male";
+}
+
+const VOICE_SAMPLES = {
+  "hi-IN": "नमस्ते। मैं यहाँ हूँ। जब आप तैयार हों, धीरे-धीरे बताइए।",
+  default: "Hi. I'm here. Whenever you're ready, take your time.",
+};
+
+function voiceSample() {
+  return VOICE_SAMPLES[speakLang()] || VOICE_SAMPLES.default;
+}
+
+function previewVoice() {
+  updateVoiceNotes();
+  speak(voiceSample(), { lang: speakLang(), gender: voiceGender() });
+}
+
+function updateVoiceNotes() {
+  const label = voiceName(speakLang(), voiceGender());
+  $$(".voice-note").forEach((el) => {
+    el.textContent = `Your companion: ${label}`;
+  });
+}
+
 function persistProfile() {
   saveState(state);
 }
@@ -147,7 +187,7 @@ function setStep(step) {
   $$(".onboard-step").forEach((el) => {
     el.classList.toggle("is-active", Number(el.dataset.step) === step);
   });
-  $$("#onboard-dots i").forEach((dot, i) => dot.classList.toggle("on", i === step - 1));
+  $$("#onboard-dots i").forEach((dot, i) => dot.classList.toggle("on", i < step));
   $("#btn-onboard-back").hidden = step === 1;
   $("#btn-onboard-next").textContent = step === 4 ? "Meet you inside" : "Continue";
   $(".screen--onboard").scrollTop = 0;
@@ -156,6 +196,7 @@ function setStep(step) {
 function finishOnboarding() {
   collectProfile();
   if (!state.profile.language) state.profile.language = "en-IN";
+  if (!state.profile.voice) state.profile.voice = "male";
   state.profile.onboarded = true;
   persistProfile();
   restoreChips();
@@ -348,7 +389,7 @@ function addTurn(role, text) {
       state.speaking = true;
       setStatus("Speaking…");
       $("#live-hint").textContent = "Tap the mic to interrupt.";
-      speak(text, { lang: speakLang() }).then(() => {
+      speak(text, { lang: speakLang(), gender: voiceGender() }).then(() => {
         state.speaking = false;
         setStatus("I'm listening…");
         $("#live-hint").textContent = "Speak naturally. English, Hindi or Hinglish.";
@@ -380,6 +421,7 @@ function startTimer() {
   state.liveSince = Date.now();
   state.lastSpeech = Date.now();
   state.hintLevel = 0;
+  state.startNudge = 0;
   clearInterval(state.timerId);
 
   state.timerId = setInterval(() => {
@@ -389,7 +431,30 @@ function startTimer() {
 
     if (!state.active) return;
 
+    // Never talk over the companion, and never nudge once they have begun.
+    if (state.speaking) return;
+
     const quiet = Math.floor((Date.now() - state.lastSpeech) / 1000);
+    const atStart = !state.hasSpoken && !state.history.some((m) => m.role === "user");
+
+    if (atStart) {
+      // Stage 1: space, no direction. Stage 2: offer places to start without
+      // pushing one. Stage 3: lead gently with their own chosen subjects.
+      if (quiet >= 40 && state.startNudge < 3) {
+        state.startNudge = 3;
+        $("#live-hint").textContent = "Whenever you're ready. We can start with one of these.";
+        showNudges(leadQuestion());
+      } else if (quiet >= 22 && state.startNudge < 2) {
+        state.startNudge = 2;
+        $("#live-hint").textContent = "No rush. Or pick a place to start.";
+        showNudges("If it helps, here are a few places to start. Or just speak.");
+      } else if (quiet >= 10 && state.startNudge < 1) {
+        state.startNudge = 1;
+        $("#live-hint").textContent = "Take your time. I'm here whenever you're ready.";
+      }
+      return;
+    }
+
     if (quiet > 24 && state.hintLevel < 2) {
       state.hintLevel = 2;
       $("#live-hint").textContent = "No rush. End whenever you are ready.";
@@ -403,7 +468,136 @@ function startTimer() {
 function openingLine() {
   const name = displayName();
   const who = name ? `, ${name}` : "";
-  return `I'm here${who}. Start wherever you like. Take it one piece at a time.`;
+  return `I'm here${who}. Start wherever you want. I'll follow.`;
+}
+
+/* ----- starting points ----- */
+
+const STARTERS_BY_FOCUS = {
+  Career: [
+    "Work has been heavy lately.",
+    "I'm stuck on a decision at work.",
+    "I don't feel valued at work.",
+  ],
+  Relationships: [
+    "Something shifted with someone close to me.",
+    "I've been holding something back.",
+    "I feel alone even around people.",
+  ],
+  Family: [
+    "Things at home have been tense.",
+    "I'm carrying something for my family.",
+    "I feel responsible for everyone.",
+  ],
+  Money: [
+    "Money has been on my mind.",
+    "I'm worried about something I can't control.",
+    "I feel behind where I should be.",
+  ],
+  "Personal growth": [
+    "I don't feel like myself lately.",
+    "I keep starting things and stopping.",
+    "I'm not sure what I want.",
+  ],
+  Health: [
+    "My body has been telling me something.",
+    "I'm tired more than I admit.",
+    "I've been ignoring how I feel.",
+  ],
+};
+
+const STARTERS_BY_OCCUPATION = {
+  "Working professional": ["Work has been taking more than I have."],
+  "Business owner": ["The business has been on my mind."],
+  Student: ["Studies have been stressful."],
+  "Between things": ["I'm in between things right now."],
+};
+
+const STARTERS_DEFAULT = [
+  "Something at work.",
+  "Something at home.",
+  "Something I can't stop thinking about.",
+  "I don't know where to start.",
+];
+
+const LEAD_QUESTIONS = {
+  Career: "Would it help if I asked — what has work been taking from you lately?",
+  Relationships: "Would it help if I asked — what's been sitting between you and someone close?",
+  Family: "Would it help if I asked — what's been happening at home lately?",
+  Money: "Would it help if I asked — which money worry keeps coming back?",
+  "Personal growth": "Would it help if I asked — when did you stop feeling like yourself?",
+  Health: "Would it help if I asked — what has your body been telling you?",
+};
+
+const OCCUPATION_LEADS = {
+  "Working professional": "Would it help if I asked — what work has been taking from you lately?",
+  "Business owner": "Would it help if I asked — what's been weighing on the business?",
+  Student: "Would it help if I asked — what's been hardest about studying right now?",
+  "Between things": "Would it help if I asked — what this in-between time feels like?",
+};
+
+function focusList() {
+  const value = state.profile.focus;
+  if (Array.isArray(value)) return value;
+  return value ? [value] : [];
+}
+
+function startStarters() {
+  const out = [];
+  const push = (text) => {
+    if (text && !out.includes(text)) out.push(text);
+  };
+
+  focusList().forEach((focus) => {
+    (STARTERS_BY_FOCUS[focus] || []).forEach(push);
+  });
+
+  const occupation = state.profile.occupation;
+  if (occupation && STARTERS_BY_OCCUPATION[occupation]) {
+    STARTERS_BY_OCCUPATION[occupation].forEach(push);
+  }
+
+  STARTERS_DEFAULT.forEach(push);
+  return out.slice(0, 4);
+}
+
+function leadQuestion() {
+  const first = focusList()[0];
+  if (first && LEAD_QUESTIONS[first]) return LEAD_QUESTIONS[first];
+  const occupation = state.profile.occupation;
+  if (occupation && OCCUPATION_LEADS[occupation]) return OCCUPATION_LEADS[occupation];
+  return "Would it help if I asked — what's been sitting with you today?";
+}
+
+function hideNudges() {
+  const panel = $("#live-nudges");
+  if (!panel) return;
+  panel.hidden = true;
+  $("#nudge-chips").innerHTML = "";
+}
+
+function showNudges(title) {
+  const panel = $("#live-nudges");
+  const list = $("#nudge-chips");
+  if (!panel || !list) return;
+
+  $("#nudge-title").textContent = title;
+  list.innerHTML = "";
+
+  startStarters().forEach((text) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "chip";
+    chip.textContent = text;
+    chip.addEventListener("click", () => {
+      hideNudges();
+      state.hasSpoken = true;
+      sendToAI(text);
+    });
+    list.appendChild(chip);
+  });
+
+  panel.hidden = false;
 }
 
 /* ----- wave ----- */
@@ -417,6 +611,11 @@ function startWave() {
   const bars = $$("#wave i");
   stopWave();
 
+  // On phones the recogniser already owns the microphone; opening a second
+  // getUserMedia stream can stop recognition on Android. Use gesture-driven
+  // pulses there instead.
+  if (isMobile) return;
+
   state.stopMeter = startMeter((level) => {
     const amp = Math.max(0, Math.min(1, level * 2.4));
     bars.forEach((bar, i) => {
@@ -424,6 +623,22 @@ function startWave() {
       bar.style.height = `${height}px`;
     });
   });
+}
+
+let pulseTimer = null;
+
+function pulseWave() {
+  if (!isMobile) return;
+  const bars = $$("#wave i");
+  bars.forEach((bar) => {
+    bar.style.height = `${8 + Math.round(Math.random() * 38)}px`;
+  });
+  clearTimeout(pulseTimer);
+  pulseTimer = setTimeout(() => {
+    bars.forEach((bar) => {
+      bar.style.height = "";
+    });
+  }, 360);
 }
 
 function stopWave() {
@@ -502,9 +717,29 @@ function handleSpeechError(error) {
 function handleSpeechEnd() {
   $("#orb").classList.remove("is-live");
   if (!state.active || !state.wantListen) return;
+  // WebKit closes the session at every pause. Restart almost immediately so
+  // the next words are not lost while the person keeps talking.
+  const restartIn = isWebKit ? 120 : 60;
   setTimeout(() => {
-    if (state.active && state.wantListen && state.recognizer) state.recognizer.start();
-  }, 400);
+    if (state.active && state.wantListen && state.recognizer) {
+      state.recognizer.start();
+      $("#orb").classList.add("is-live");
+      $("#btn-live-mic").classList.remove("is-paused");
+    }
+  }, restartIn);
+}
+
+function noteSpeech() {
+  state.lastSpeech = Date.now();
+  state.hasSpoken = true;
+  hideNudges();
+  // A long pause may have changed the hint. The moment they speak again,
+  // return to the normal listening line.
+  if ((state.startNudge > 0 || state.hintLevel > 0) && !state.speaking) {
+    state.startNudge = 0;
+    state.hintLevel = 0;
+    $("#live-hint").textContent = "Speak naturally. English, Hindi or Hinglish.";
+  }
 }
 
 async function beginListening() {
@@ -512,6 +747,11 @@ async function beginListening() {
   $("#live-hint").textContent = "Speak naturally. English, Hindi or Hinglish.";
   state.lastSpeech = Date.now();
   state.hintLevel = 0;
+
+  if (!window.isSecureContext) {
+    voiceUnavailable("Voice needs HTTPS or localhost. You can type instead.");
+    return;
+  }
 
   if (!speechSupported) {
     $("#text-fallback").hidden = false;
@@ -528,12 +768,13 @@ async function beginListening() {
     state.recognizer = createRecognizer({
       lang: speakLang(),
       onUtterance: (text) => {
-        state.lastSpeech = Date.now();
+        noteSpeech();
         sendToAI(text);
       },
       onInterim: (text) => {
-        state.lastSpeech = Date.now();
+        noteSpeech();
         $("#live-interim").textContent = text;
+        pulseWave();
       },
       onError: handleSpeechError,
       onEnd: handleSpeechEnd,
@@ -591,7 +832,7 @@ async function sendToAI(text) {
     state.speaking = true;
     setStatus("Speaking…");
     $("#live-hint").textContent = "Tap the mic to interrupt.";
-    await speak(data.reply, { lang: speakLang() });
+    await speak(data.reply, { lang: speakLang(), gender: voiceGender() });
     state.speaking = false;
     $("#live-hint").textContent = "Speak naturally. English, Hindi or Hinglish.";
   }
@@ -600,15 +841,19 @@ async function sendToAI(text) {
 }
 
 function startConversation() {
+  primeSpeech();
   state.history = [];
   state.turn = 0;
   state.active = true;
   state.readingSaved = false;
   state.speaking = false;
+  state.hasSpoken = false;
+  state.startNudge = 0;
   $("#live-thread").innerHTML = "";
   $("#live-interim").textContent = "";
   $("#text-fallback").hidden = speechSupported;
   $("#btn-retry-voice").hidden = true;
+  hideNudges();
 
   show("s-live");
   startTimer();
@@ -626,6 +871,7 @@ async function endConversation() {
   if (state.recognizer) state.recognizer.abort();
   stopSpeaking();
   stopWave();
+  hideNudges();
   clearInterval(state.timerId);
   setStatus("Reflecting…");
 
@@ -801,11 +1047,22 @@ function startDictate(button, target, append) {
 
 function wire() {
   $("#btn-start").addEventListener("click", () => {
+    primeSpeech();
     setStep(1);
     show("s-onboard");
   });
 
   $("#btn-onboard-next").addEventListener("click", () => {
+    if (state.step === 1) {
+      const name = $("#in-name").value.trim();
+      if (!name) {
+        $("#in-name").focus();
+        toast("A name helps me know what to call you.");
+        return;
+      }
+      state.profile.name = name;
+    }
+
     if (state.step === 4) {
       finishOnboarding();
       return;
@@ -815,7 +1072,7 @@ function wire() {
   });
 
   $("#btn-onboard-back").addEventListener("click", () => setStep(Math.max(1, state.step - 1)));
-  $("#btn-onboard-skip").addEventListener("click", finishOnboarding);
+  $("#btn-profile-voice-preview").addEventListener("click", previewVoice);
   $("#btn-onboard-voice").addEventListener("click", () => {
     startDictate($("#btn-onboard-voice"), $("#in-name"), false);
   });
@@ -857,6 +1114,10 @@ function wire() {
       collectProfile();
       restoreChips();
 
+      // Let them hear the companion they just picked.
+      if (key === "voice" && chip.classList.contains("is-on")) previewVoice();
+      if (key === "language") updateVoiceNotes();
+
       if (state.profile.onboarded) persistProfile();
     });
   });
@@ -879,10 +1140,12 @@ function wire() {
       state.wantListen = false;
       if (state.recognizer) state.recognizer.abort();
       stopWave();
+      hideNudges();
       $("#btn-live-mic").classList.add("is-paused");
       setStatus("Paused");
       $("#live-hint").textContent = "Paused. Tap the mic when you are ready.";
     } else {
+      state.startNudge = 0;
       beginListening();
     }
   });
@@ -922,9 +1185,14 @@ function init() {
   wire();
   restoreChips();
   setMutedUI();
+  updateVoiceNotes();
+  setTimeout(updateVoiceNotes, 1400);
+
+  // iOS unlocks speech only from a real gesture. Prime on the first tap anywhere.
+  document.addEventListener("pointerdown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=3").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=11").catch(() => {});
   }
 
   if (state.profile.onboarded) {

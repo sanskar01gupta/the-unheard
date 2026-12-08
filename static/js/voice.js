@@ -2,6 +2,15 @@ const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 export const speechSupported = Boolean(Recognition);
 
+const UA = navigator.userAgent || "";
+export const isIOS =
+  /iPhone|iPad|iPod/i.test(UA) ||
+  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+export const isWebKit =
+  isIOS || (/Safari/i.test(UA) && !/Chrome|CriOS|Edg|OPR|SamsungBrowser/i.test(UA));
+export const isMobile =
+  /Android|iPhone|iPad|iPod|Mobile|SamsungBrowser/i.test(UA);
+
 /**
  * Wraps the browser recogniser so the rest of the app never touches it.
  * Emits one "utterance" per natural pause, not per fragment.
@@ -11,36 +20,60 @@ export function createRecognizer({ lang = "en-IN", onUtterance, onInterim, onErr
 
   const rec = new Recognition();
   rec.lang = lang;
-  rec.continuous = true;
+  // iOS/Safari ignores continuous finals: run one session per pause instead,
+  // and let the app restart it. Chromium keeps one long session.
+  rec.continuous = !isWebKit;
   rec.interimResults = true;
   rec.maxAlternatives = 1;
 
   let buffer = "";
+  let interim = "";
   let settle = null;
+  let lastWasInterim = false;
+
+  // A natural pause should not cut a thought in half. A finalised phrase settles
+  // quickly; speech that is still only interim gets a longer window so the
+  // browser can finish it before we hand the thought over.
+  const FINAL_SETTLE_MS = 1800;
+  const INTERIM_SETTLE_MS = 2800;
+
+  function clearSettle() {
+    clearTimeout(settle);
+    settle = null;
+  }
 
   function flush() {
-    clearTimeout(settle);
-    const text = buffer.trim();
+    clearSettle();
+    const text = (buffer || interim).trim();
     buffer = "";
+    interim = "";
+    lastWasInterim = false;
     if (text) onUtterance && onUtterance(text);
   }
 
+  function schedule() {
+    clearSettle();
+    settle = setTimeout(flush, lastWasInterim ? INTERIM_SETTLE_MS : FINAL_SETTLE_MS);
+  }
+
   rec.onresult = (event) => {
-    let interim = "";
+    let live = "";
+    let sawFinal = false;
     for (let i = event.resultIndex; i < event.results.length; i += 1) {
       const result = event.results[i];
       const transcript = result[0].transcript || "";
       if (result.isFinal) {
         buffer = `${buffer} ${transcript}`.trim();
+        sawFinal = true;
       } else {
-        interim += transcript;
+        live += transcript;
       }
     }
 
+    interim = live.trim();
     if (interim) onInterim && onInterim(interim);
-
-    clearTimeout(settle);
-    settle = setTimeout(flush, 1400);
+    lastWasInterim = Boolean(interim) || !sawFinal;
+    if (buffer || interim) schedule();
   };
 
   rec.onerror = (event) => {
@@ -68,8 +101,10 @@ export function createRecognizer({ lang = "en-IN", onUtterance, onInterim, onErr
       }
     },
     abort() {
-      clearTimeout(settle);
+      clearSettle();
       buffer = "";
+      interim = "";
+      lastWasInterim = false;
       try {
         rec.abort();
       } catch {
@@ -112,45 +147,184 @@ export function dictate({ lang = "en-IN", onResult, onError } = {}) {
   };
 }
 
+/**
+ * Voice output. Picks a companion voice that matches the person's choice:
+ * "male" or "female". Friendly = in-language first, warmer pitch, slower pace.
+ */
+
 let voices = [];
+let voicesSettled = false;
+let resolveVoices;
+const voicesReady = new Promise((resolve) => {
+  resolveVoices = resolve;
+});
+
+function settleVoices() {
+  if (voicesSettled) return;
+  voicesSettled = true;
+  resolveVoices();
+}
 
 function loadVoices() {
-  if (!("speechSynthesis" in window)) return;
+  if (!("speechSynthesis" in window)) {
+    settleVoices();
+    return;
+  }
   voices = window.speechSynthesis.getVoices() || [];
+  if (voices.length) settleVoices();
 }
 
 if ("speechSynthesis" in window) {
   loadVoices();
   window.speechSynthesis.onvoiceschanged = loadVoices;
+  // Some browsers never fire voiceschanged. Do not wait forever.
+  setTimeout(() => {
+    loadVoices();
+    settleVoices();
+  }, 2500);
+} else {
+  settleVoices();
 }
 
-function pickVoice(lang) {
+/**
+ * iOS/Safari only allow the FIRST speak() inside a real tap/click handler.
+ * Call this synchronously from a gesture: it opens a muted, instant utterance
+ * so every later reply can speak after an API request.
+ */
+let primed = false;
+export function primeSpeech() {
+  if (!("speechSynthesis" in window)) return;
+  try {
+    const synth = window.speechSynthesis;
+    loadVoices();
+    if (synth.paused) synth.resume();
+    if (primed) return;
+    primed = true;
+
+    const unlock = new SpeechSynthesisUtterance(" ");
+    unlock.volume = 0;
+    unlock.rate = 10;
+    unlock.lang = "en-IN";
+    synth.speak(unlock);
+  } catch {
+    /* ignore */
+  }
+}
+
+const MALE_HINTS = [
+  "ravi", "rishi", "hemant", "prabhat", "david", "mark", "george", "daniel", "alex",
+  "guy", "ryan", "james", "thomas", "oliver", "arthur", "andrew", "brian",
+  "christopher", "eric", "roger", "steffan", "male",
+];
+const FEMALE_HINTS = [
+  "heera", "kalpana", "aditi", "swara", "neerja", "lekha", "veena", "kanya",
+  "zira", "susan", "samantha", "karen", "moira", "tessa", "victoria", "fiona",
+  "serena", "jenny", "aria", "sonia", "natasha", "libby", "michelle", "emma",
+  "ava", "female",
+];
+
+function genderOf(name) {
+  const n = (name || "").toLowerCase();
+  // Check female first: "female" contains "male".
+  if (FEMALE_HINTS.some((hint) => n.includes(hint))) return "female";
+  if (MALE_HINTS.some((hint) => n.includes(hint))) return "male";
+  return "";
+}
+
+function scoreVoice(voice, lang, gender) {
+  const name = (voice.name || "").toLowerCase();
+  const voiceLang = (voice.lang || "").toLowerCase();
+  const target = (lang || "en-IN").toLowerCase();
+  const family = target.split("-")[0];
+  let score = 0;
+
+  if (voiceLang === target) score += 60;
+  else if (voiceLang.startsWith(`${family}-`)) score += 30;
+  else if (voiceLang.startsWith("en")) score += 10;
+
+  const voiceGender = genderOf(name);
+  if (voiceGender === gender) score += 45;
+  else if (voiceGender && voiceGender !== gender) score -= 30;
+
+  if (/natural|neural/.test(name)) score += 30;
+  if (/google/.test(name)) score += 18;
+  if (/online/.test(name)) score += 12;
+  if (!voice.localService) score += 6;
+  if (/desktop/.test(name)) score -= 12;
+
+  return score;
+}
+
+export function pickVoice(lang, gender = "male") {
   if (!voices.length) loadVoices();
-  const exact = voices.find((v) => v.lang && v.lang.toLowerCase() === lang.toLowerCase());
-  if (exact) return exact;
-  const family = lang.split("-")[0].toLowerCase();
-  return (
-    voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(family)) ||
-    voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("en-in")) ||
-    null
+  if (!voices.length) return null;
+
+  const want = gender === "female" ? "female" : "male";
+  const ranked = voices
+    .map((voice) => ({ voice, score: scoreVoice(voice, lang, want) }))
+    .sort((a, b) => b.score - a.score);
+
+  const best = ranked[0];
+  if (best && best.score < 20) {
+    const rightGender = ranked.find(({ voice }) => genderOf(voice.name) === want);
+    if (rightGender) return rightGender.voice;
+  }
+  return best ? best.voice : null;
+}
+
+/** Human-readable label for the chosen companion voice. */
+export function voiceName(lang, gender = "male") {
+  const voice = pickVoice(lang, gender);
+  if (!voice) return "System default";
+  const name = (voice.name || "").replace(/^Microsoft |^Google /, "");
+  return `${name} · ${voice.lang}`;
+}
+
+/** Script-aware: Devanagari replies should not be read by an English voice. */
+function effectiveLang(text, lang) {
+  if (/[\u0900-\u097F]/.test(text || "")) return "hi-IN";
+  if (!lang || lang.toLowerCase().startsWith("hi")) return "en-IN";
+  return lang;
+}
+
+/** Chrome cuts a single utterance at ~15s. Keep each chunk comfortably under it. */
+function splitSpeech(text, max = 170) {
+  const clean = (text || "").replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean ? [clean] : [];
+
+  const parts = clean.match(/[^.!?।]+[.!?।]*/g) || [clean];
+  const chunks = [];
+  let current = "";
+
+  parts.forEach((part) => {
+    const piece = part.trim();
+    if (!piece) return;
+    if (!current) current = piece;
+    else if (`${current} ${piece}`.length <= max) current = `${current} ${piece}`;
+    else {
+      chunks.push(current);
+      current = piece;
+    }
+  });
+  if (current) chunks.push(current);
+
+  return chunks.flatMap((chunk) =>
+    chunk.length <= max * 1.5
+      ? [chunk]
+      : chunk.match(new RegExp(`.{1,${max}}(\\s|$)`, "g")).map((s) => s.trim())
   );
 }
 
-export function speak(text, { lang = "en-IN" } = {}) {
+function speakChunk(synth, text, lang, gender) {
   return new Promise((resolve) => {
-    if (!("speechSynthesis" in window) || !text) {
-      resolve();
-      return;
-    }
-
-    window.speechSynthesis.cancel();
-
+    const targetLang = effectiveLang(text, lang);
+    const voice = pickVoice(targetLang, gender);
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = 0.96;
-    utterance.pitch = 0.98;
-
-    const voice = pickVoice(lang);
+    utterance.lang = voice ? voice.lang : targetLang;
     if (voice) utterance.voice = voice;
+    utterance.rate = 0.9;
+    utterance.pitch = gender === "female" ? 1.01 : 0.96;
+    utterance.volume = 1;
 
     let done = false;
     const finish = () => {
@@ -161,10 +335,39 @@ export function speak(text, { lang = "en-IN" } = {}) {
 
     utterance.onend = finish;
     utterance.onerror = finish;
-    setTimeout(finish, 16000);
+    setTimeout(finish, 18000);
 
-    window.speechSynthesis.speak(utterance);
+    try {
+      if (synth.paused) synth.resume();
+      synth.speak(utterance);
+    } catch {
+      finish();
+    }
   });
+}
+
+export async function speak(text, { lang = "en-IN", gender = "male" } = {}) {
+  if (!("speechSynthesis" in window) || !text) return;
+
+  await voicesReady;
+
+  const synth = window.speechSynthesis;
+  const chunks = splitSpeech(text);
+  if (!chunks.length) return;
+
+  try {
+    if (synth.paused) synth.resume();
+    synth.cancel();
+  } catch {
+    /* ignore */
+  }
+
+  // Chrome can drop an utterance queued in the same tick as cancel().
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  for (const chunk of chunks) {
+    await speakChunk(synth, chunk, lang, gender);
+  }
 }
 
 export function stopSpeaking() {

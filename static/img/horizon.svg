@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 430 380" preserveAspectRatio="none" aria-hidden="true">
+  <defs>
+    <radialGradient id="sun" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#F2A57F" stop-opacity=".42" />
+      <stop offset=".45" stop-color="#D98BAE" stop-opacity=".18" />
+      <stop offset="1" stop-color="#8F7CF4" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="ridgeBack" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2C2257" />
+      <stop offset="1" stop-color="#171130" />
+    </linearGradient>
+    <linearGradient id="ridgeMid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#20193E" />
+      <stop offset="1" stop-color="#110D24" />
+    </linearGradient>
+    <linearGradient id="ridgeFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0F0B1E" />
+      <stop offset="1" stop-color="#07050F" />
+    </linearGradient>
+  </defs>
+
+  <ellipse cx="215" cy="212" rx="235" ry="132" fill="url(#sun)" />
+
+  <path d="M0 236 C34 216 62 182 96 190 C128 198 150 154 188 150 C226 146 250 190 286 186 C320 182 352 158 390 174 C408 182 420 194 430 200 L430 380 L0 380 Z" fill="url(#ridgeBack)" />
+  <path d="M0 270 C40 250 74 234 112 246 C150 258 176 212 214 216 C252 220 276 256 316 248 C354 240 390 228 430 246 L430 380 L0 380 Z" fill="url(#ridgeMid)" />
+  <path d="M0 310 C52 290 88 306 132 294 C176 282 212 306 258 298 C304 290 356 308 430 286 L430 380 L0 380 Z" fill="url(#ridgeFront)" />
+</svg>

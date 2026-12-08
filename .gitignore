@@ -8,3 +8,7 @@ venv/
 .idea/
 *.log
 submission/
+
+.playwright-cli/
+ui-welcome.png
+ui-review/
