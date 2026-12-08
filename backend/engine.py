@@ -34,14 +34,17 @@ MEDICAL_PATTERNS = [
 ]
 
 CRISIS_REPLY = (
-    "I'm glad you said that out loud. This deserves real human support. "
-    "Please call Tele-MANAS on 14416 (free, 24x7, Government of India). "
-    "If you are in immediate danger, call 112."
+    "I'm really glad you told me this. You deserve real human support right now. "
+    "Please reach out to Tele-MANAS at 14416 (free, 24x7, Government of India), "
+    "or call KIRAN at 1800-599-0019. If you're in immediate danger, call 112. "
+    "Please also reach out to your nearest family member or a trusted friend right now. "
+    "I'm still here with you."
 )
 
 MEDICAL_REPLY = (
     "I'm here to listen, but this sounds like something a medical professional should hear. "
-    "Please call Tele-MANAS on 14416 (free, 24x7, Government of India) for the right support."
+    "Please call Tele-MANAS on 14416 (free, 24x7, Government of India) for the right support. "
+    "I'm still here if you want to keep talking."
 )
 
 # Ordered: the first match wins, so specific topics come before general ones.
@@ -59,8 +62,9 @@ TOPICS: List[Tuple[str, str, List[str]]] = [
         "parenting", "as a father", "being a dad",
     ]),
     ("work", "work", [
-        "office", "job", "boss", "deadline", "client", "promotion", "salary",
-        "work", "career", "meeting", "layoff", "startup", "business", "team",
+        "office", "job", "boss", "manager", "colleague", "deadline", "client", "promotion", "salary",
+        "work", "career", "meeting", "layoff", "startup", "business", "team", "workplace",
+        "company", "project", "target", "appraisal",
     ]),
     ("money", "money", [
         "money", "loan", "emi", "debt", "rent", "financial", "savings",
@@ -184,6 +188,84 @@ HELP_PATTERNS = [
     r"how do i (fix|handle|deal)", r"tell me what", r"guide me",
 ]
 
+GREETING_PATTERNS = [
+    r"^(hi|hello|hey|hii+|heyy+|yo|namaste|namaskar)[!. ]*$",
+    r"^(hi|hello|hey|namaste|namaskar)[, ]+(there|yaar|bhai|bro|dost)?[!. ]*$",
+    r"^(good\s+(morning|afternoon|evening|night))[!. ]*$",
+]
+
+SMALL_TALK_PATTERNS = [
+    r"^(how are you|how r u|how are u|how's it going|how is it going|what's up|whats up|sup|kaise ho|kya haal hai|sab theek)[\?!. ]*$",
+    r"^(hi|hello|hey|namaste)[, ]+(how are you|how r u|how are u|how's it going|kaise ho|kya haal hai)[\?!. ]*$",
+]
+
+GREETING_REPLIES = [
+    "Hello. I'm here with you. What's on your mind?",
+    "Hi. I'm here. What would you like to talk about?",
+    "Hey. I'm listening. What's been on your mind?",
+]
+
+SMALL_TALK_REPLIES = [
+    "I'm here, and I'm listening. How are you doing today?",
+    "I'm here with you. What's been on your mind today?",
+    "I'm doing okay. More importantly, how are you feeling right now?",
+]
+
+FILLER_WORDS = {
+    "hmm", "hm", "mmm", "mm", "uh", "um", "uhh", "umm", "ok", "okay", "haan",
+    "ha", "huh", "ah", "oh", "acha", "accha", "theek", "thik", "fine",
+}
+
+PROFILE_CONTEXT_QUESTIONS = {
+    "Working professional": [
+        "How has work been feeling lately?",
+        "What's been happening at work these days?",
+        "Anything from work been sitting with you?",
+    ],
+    "Business owner": [
+        "How have things been with the business lately?",
+        "What's been weighing on you with work these days?",
+        "Anything in the business been on your mind?",
+    ],
+    "Student": [
+        "How have studies been feeling lately?",
+        "What's been on your mind with college or studies?",
+        "Anything about studies been weighing on you?",
+    ],
+    "Between things": [
+        "How has this in-between phase been feeling?",
+        "What's been hardest about this time right now?",
+        "What's been on your mind during this phase?",
+    ],
+}
+
+FOCUS_CONTEXT_QUESTIONS = {
+    "Career": [
+        "What's been happening at work lately?",
+        "What part of work has been on your mind?",
+    ],
+    "Relationships": [
+        "What's been happening in your relationships lately?",
+        "Who has been on your mind lately?",
+    ],
+    "Family": [
+        "What's been happening at home lately?",
+        "What's been on your mind about family?",
+    ],
+    "Money": [
+        "What's been going on with money lately?",
+        "What's been weighing on you about money?",
+    ],
+    "Personal growth": [
+        "What's been feeling off for you lately?",
+        "What have you been thinking about lately?",
+    ],
+    "Health": [
+        "How have you been feeling lately?",
+        "What's been going on with your health?",
+    ],
+}
+
 # Words that carry no topic on their own. Used only to pull the person's own
 # phrase out of a sentence, so replies can stay on their subject instead of a
 # generic category.
@@ -281,6 +363,24 @@ def asks_for_help(text: str) -> bool:
     return any(re.search(p, low) for p in HELP_PATTERNS)
 
 
+def is_greeting(text: str) -> bool:
+    low = (text or "").strip().lower()
+    return any(re.search(p, low) for p in GREETING_PATTERNS)
+
+
+def is_small_talk(text: str) -> bool:
+    low = (text or "").strip().lower()
+    return any(re.search(p, low) for p in SMALL_TALK_PATTERNS)
+
+
+def is_filler(text: str) -> bool:
+    tokens = [t.lower() for t in WORD_RE.findall(text or "")]
+    if not tokens:
+        clean = (text or "").strip().lower()
+        return clean in FILLER_WORDS
+    return all(t in FILLER_WORDS for t in tokens)
+
+
 def detect_topic(text: str) -> str:
     low = " " + text.lower() + " "
     for key, _label, words in TOPICS:
@@ -319,6 +419,8 @@ def _focus_from(text: str) -> str:
     """
     clean = re.sub(r"\s+", " ", text or "").strip()
     if not clean:
+        return ""
+    if is_greeting(clean) or is_small_talk(clean) or is_filler(clean):
         return ""
 
     quoted = re.search(r'["“]([^"”]{3,60})["”]', clean) or re.search(
@@ -393,17 +495,85 @@ def _last_assistant(history: Optional[List[Dict]]) -> str:
     return ""
 
 
-def _follow_up(focus: str, seed: int, previous: str) -> str:
-    pool = FOCUS_QUESTIONS if focus else QUESTIONS
+def _profile_context_question(profile: Dict, seed: int) -> str:
+    focus = profile.get("focus")
+    if isinstance(focus, str):
+        focus = [focus]
+    focus = [f for f in (focus or []) if isinstance(f, str)]
+    for item in focus:
+        options = FOCUS_CONTEXT_QUESTIONS.get(item)
+        if options:
+            return _pick(options, seed)
+    occupation = (profile.get("occupation") or "").strip()
+    options = PROFILE_CONTEXT_QUESTIONS.get(occupation)
+    if options:
+        return _pick(options, seed)
+    return "What's been on your mind lately?"
+
+
+TOPIC_QUESTIONS = {
+    "work": [
+        "What happened at work?",
+        "What part of work has been the hardest part?",
+        "What about work is sitting with you most?",
+        "What happened at the workplace today?",
+    ],
+    "marriage": [
+        "What happened between you two?",
+        "What part of this relationship is weighing on you most?",
+    ],
+    "family": [
+        "What happened at home?",
+        "What part of family is weighing on you most?",
+    ],
+    "money": [
+        "What's been going on with money?",
+        "What part of the money worry is heaviest?",
+    ],
+    "health": [
+        "What's been going on with your health?",
+        "What has your body been telling you lately?",
+    ],
+    "loneliness": [
+        "When did this feeling of being alone hit you most?",
+        "What has that loneliness been like lately?",
+    ],
+    "anger": [
+        "What happened that brought this up?",
+        "What was the moment that set it off?",
+    ],
+    "selfworth": [
+        "What made you feel this way about yourself?",
+        "When did this feeling about yourself start?",
+    ],
+    "fatherhood": [
+        "What's been hard about being a father lately?",
+        "What moment with your child is staying with you?",
+    ],
+}
+
+
+def _follow_up(focus: str, topic: str, seed: int, previous: str, profile: Dict) -> str:
+    # Prefer topic-specific follow-ups when we know the context (work/family/etc.).
+    # Use the person's own focus phrase only when there's no known topic bucket.
+    use_focus = bool(focus) and topic == "general"
+    if topic in TOPIC_QUESTIONS and not use_focus:
+        pool = TOPIC_QUESTIONS[topic]
+    elif use_focus:
+        pool = FOCUS_QUESTIONS
+    else:
+        # No clear context yet: use what the user already shared in profile.
+        return _profile_context_question(profile, seed)
+
     for offset in range(len(pool)):
         question = pool[(seed + offset) % len(pool)]
-        if focus:
+        if use_focus and "{focus}" in question:
             question = question.format(focus=focus)
         if previous and question in previous:
             continue
         return question
     question = pool[seed % len(pool)]
-    return question.format(focus=focus) if focus else question
+    return question.format(focus=focus) if (use_focus and "{focus}" in question) else question
 
 
 def respond(
@@ -421,15 +591,34 @@ def respond(
         return {"reply": "I'm here. Take your time.", "mode": "rules", "topic": "general", "end": False}
 
     if is_crisis(text):
-        return {"reply": CRISIS_REPLY, "mode": "safety", "topic": "crisis", "end": True}
+        return {"reply": CRISIS_REPLY, "mode": "safety", "topic": "crisis", "end": False}
 
     if is_medical(text):
-        return {"reply": MEDICAL_REPLY, "mode": "safety", "topic": "medical", "end": True}
+        return {"reply": MEDICAL_REPLY, "mode": "safety", "topic": "medical", "end": False}
 
     seed = _seed(text, turn)
     topic = topic_with_context(text, history)
-    focus = focus_phrase(text, history)
     previous = _last_assistant(history)
+
+    # Normal greetings/small talk: respond like a human, then invite context.
+    if is_greeting(text):
+        reply = _pick(GREETING_REPLIES, seed)
+        return {"reply": reply, "mode": "rules", "topic": "greeting", "end": False}
+
+    if is_small_talk(text):
+        reply = _pick(SMALL_TALK_REPLIES, seed)
+        return {"reply": reply, "mode": "rules", "topic": "greeting", "end": False}
+
+    if is_filler(text):
+        # No real content yet: gently find context from what they already shared.
+        has_context = any(m.get("role") == "user" and not is_filler((m.get("content") or "")) for m in history)
+        if has_context:
+            reply = "I'm listening. Say a little more, in your own words."
+        else:
+            reply = _profile_context_question(profile, seed)
+        return {"reply": reply, "mode": "rules", "topic": topic, "end": False}
+
+    focus = focus_phrase(text, history)
 
     if wants_listen_only(text):
         reply = (
@@ -443,35 +632,47 @@ def respond(
         reply = (
             f'I won\'t hand you a checklist. What part of "{focus}" feels stuck?'
             if focus
-            else _pick(GUIDE_OPENERS, seed)
+            else "I can stay with this with you. What part feels hardest right now?"
         )
         return {"reply": reply, "mode": "rules", "topic": topic, "end": False}
 
-    if focus:
-        reply = _pick(FOCUS_REFLECTIONS, seed).format(focus=focus)
-    else:
-        pool = REFLECTIONS.get(topic, REFLECTIONS["general"])
-        reply = _pick(pool, seed)
-
     content_words = [
         token for token in WORD_RE.findall(text)
-        if token.lower() not in STOPWORDS
+        if token.lower() not in STOPWORDS and len(token) > 2
     ]
-    substantive = len(content_words) >= 3
+    substantive = len(content_words) >= 2
 
-    # Dig one layer deeper on the first real turn, then leave room before the
-    # next question. Short answers get space, not another question.
-    if substantive and turn % 2 == 0:
-        reply = f"{reply} {_follow_up(focus, seed + 3, previous)}"
+    # User gave a real subject: stay on it and dig deeper without leading.
+    if focus or topic != "general":
+        if focus:
+            reply = _pick(FOCUS_REFLECTIONS, seed).format(focus=focus)
+        else:
+            pool = REFLECTIONS.get(topic, REFLECTIONS["general"])
+            reply = _pick(pool, seed)
+
+        # Ask one gentle follow-up about the same subject (not leading).
+        if substantive or focus or topic != "general":
+            follow = _follow_up(focus, topic, seed + 3, previous, profile)
+            if follow and follow not in reply:
+                reply = f"{reply} {follow}"
+    else:
+        # No clear context yet. Don't guess. Use their profile to find context.
+        reply = _profile_context_question(profile, seed)
 
     # Never repeat the exact previous line.
-    if previous and reply[:40] == previous[:40]:
+    if previous and reply[:45] == previous[:45]:
         if focus:
             reply = _pick(FOCUS_REFLECTIONS, seed + 1).format(focus=focus)
-        else:
+            follow = _follow_up(focus, topic, seed + 5, previous, profile)
+            if follow:
+                reply = f"{reply} {follow}"
+        elif topic != "general":
             reply = _pick(REFLECTIONS.get(topic, REFLECTIONS["general"]), seed + 1)
-        if substantive and turn % 2 == 0:
-            reply = f"{reply} {_follow_up(focus, seed + 5, previous)}"
+            follow = _follow_up("", topic, seed + 5, previous, profile)
+            if follow:
+                reply = f"{reply} {follow}"
+        else:
+            reply = _profile_context_question(profile, seed + 1)
 
     return {"reply": reply, "mode": "rules", "topic": topic, "end": False}
 
