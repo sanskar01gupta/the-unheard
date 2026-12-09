@@ -5,8 +5,8 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=16";
-import * as api from "./api.js?v=16";
+} from "./store.js?v=17";
+import * as api from "./api.js?v=17";
 import {
   speechSupported,
   createRecognizer,
@@ -17,8 +17,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-  isWebKit,
-} from "./voice.js?v=16";
+} from "./voice.js?v=17";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -546,15 +545,32 @@ function addTurn(role, text) {
     replay.type = "button";
     replay.className = "turn-action";
     replay.textContent = "Replay";
-    replay.addEventListener("click", () => {
+    replay.addEventListener("click", async () => {
+      // A tap is the one moment iOS always allows audio to start.
+      primeSpeech();
+      if (state.recognizer) state.recognizer.abort();
+      state.wantListen = false;
+      stopWave();
       state.speaking = true;
       setStatus("Speaking…");
       $("#live-hint").textContent = "Tap the mic to interrupt.";
-      speak(text, { lang: speakLang(), gender: voiceGender() }).then(() => {
+      let spoke = false;
+      try {
+        spoke = await speak(text, { lang: speakLang(), gender: voiceGender() });
+      } finally {
         state.speaking = false;
+      }
+      if (!spoke) {
+        toast("I couldn't play the voice. Check your volume and silent mode.", 5200);
+        setStatus("Paused");
+        $("#live-hint").textContent = "Tap the mic when you're ready.";
+        return;
+      }
+      if (state.active) {
         setStatus("I'm listening…");
         $("#live-hint").textContent = "Speak naturally. English, Hindi or Hinglish.";
-      });
+        beginListening();
+      }
     });
 
     const stop = document.createElement("button");
@@ -825,51 +841,45 @@ function voiceUnavailable(message) {
   toast(message, 5200);
 }
 
-let micGranted = false;
+let micPermission = "unknown";
 
-async function ensureMic() {
-  if (micGranted) return true;
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return true;
-
-  try {
-    const status = await navigator.permissions.query({ name: "microphone" });
-    if (status.state === "denied") {
-      voiceUnavailable("Microphone is blocked. Allow it in the address bar, or type instead.");
-      return false;
-    }
-  } catch {
-    /* permissions API unavailable */
-  }
-
-  try {
-    const pending = navigator.mediaDevices.getUserMedia({ audio: true });
-    const stream = await Promise.race([
-      pending,
-      new Promise((_, reject) => setTimeout(() => reject(new Error("mic-timeout")), 5000)),
-    ]);
-    stream.getTracks().forEach((track) => track.stop());
-    micGranted = true;
-    return true;
-  } catch (error) {
-    if (error && error.message === "mic-timeout") return true;
-    voiceUnavailable(
-      error && error.name === "NotAllowedError"
-        ? "Microphone is blocked. Allow it in the address bar, or type instead."
-        : "No microphone found. You can type instead."
-    );
-    return false;
-  }
+function watchMicPermission() {
+  if (!navigator.permissions || !navigator.permissions.query) return;
+  navigator.permissions
+    .query({ name: "microphone" })
+    .then((status) => {
+      micPermission = status.state;
+      status.onchange = () => {
+        micPermission = status.state;
+      };
+    })
+    .catch(() => {
+      /* permissions API unavailable */
+    });
 }
 
 function handleSpeechError(error) {
-  if (error === "no-speech" || error === "aborted") return;
+  if (error === "no-speech" || error === "aborted" || error === "interrupted") return;
 
   if (error === "not-allowed" || error === "service-not-allowed") {
     voiceUnavailable("Microphone is blocked. Allow it in the address bar, or type instead.");
     return;
   }
-  if (error === "audio-capture" || error === "network") {
+  if (error === "audio-capture") {
     voiceUnavailable("No microphone reachable. You can type instead.");
+    return;
+  }
+  if (error === "network") {
+    // Recognition needs a connection. Let them retry instead of ending voice.
+    toast("The voice service lost connection. Tap the mic to try again.", 4200);
+    return;
+  }
+  if (error === "language-not-supported") {
+    toast("This device cannot hear that language. Try English or type instead.", 4200);
+    return;
+  }
+  if (error === "start-failed") {
+    toast("Couldn't start the microphone. Tap the mic to try again.", 4200);
     return;
   }
   toast("Voice hiccup. Tap the mic to try again.");
@@ -878,15 +888,23 @@ function handleSpeechError(error) {
 function handleSpeechEnd() {
   $("#orb").classList.remove("is-live");
   if (!state.active || !state.wantListen) return;
-  // WebKit closes the session at every pause. Restart almost immediately so
-  // the next words are not lost while the person keeps talking.
-  const restartIn = isWebKit ? 120 : 60;
+  // Mobile recognisers end the session at every pause. Restart quickly so the
+  // next words are not lost while the person keeps talking.
+  const restartIn = isMobile ? 100 : 60;
   setTimeout(() => {
-    if (state.active && state.wantListen && state.recognizer) {
-      state.recognizer.start();
+    if (!state.active || !state.wantListen || !state.recognizer) return;
+    const started = state.recognizer.start();
+    if (started) {
       $("#orb").classList.add("is-live");
       $("#btn-live-mic").classList.remove("is-paused");
+      return;
     }
+    // iOS occasionally refuses a restart without a fresh tap. Ask instead of
+    // pretending to listen while nothing is captured.
+    state.wantListen = false;
+    $("#btn-live-mic").classList.add("is-paused");
+    setStatus("Paused");
+    $("#live-hint").textContent = "Tap the mic to keep going.";
   }, restartIn);
 }
 
@@ -903,14 +921,20 @@ function noteSpeech() {
   }
 }
 
-async function beginListening() {
+/**
+ * Start listening synchronously inside the tap that called it.
+ * iOS only opens the microphone from a real gesture, so there must be no
+ * await (and no getUserMedia pre-flight) before recognizer.start(). The
+ * recogniser itself asks for permission; its errors are handled below.
+ */
+function beginListening() {
   setStatus("I'm listening…");
   $("#live-hint").textContent = "Speak naturally. English, Hindi or Hinglish.";
   state.lastSpeech = Date.now();
   state.hintLevel = 0;
 
   if (!window.isSecureContext) {
-    voiceUnavailable("Voice needs HTTPS or localhost. You can type instead.");
+    voiceUnavailable("Voice needs HTTPS. Open the app over https://, or type instead.");
     return;
   }
 
@@ -920,14 +944,20 @@ async function beginListening() {
     return;
   }
 
-  const ready = await ensureMic();
-  if (!ready || !state.active) return;
+  if (micPermission === "denied") {
+    voiceUnavailable("Microphone is blocked. Allow it in the address bar, or type instead.");
+    return;
+  }
 
   state.wantListen = true;
 
   if (!state.recognizer) {
     state.recognizer = createRecognizer({
       lang: speakLang(),
+      onStart: () => {
+        $("#orb").classList.add("is-live");
+        $("#btn-live-mic").classList.remove("is-paused");
+      },
       onUtterance: (text) => {
         noteSpeech();
         sendToAI(text);
@@ -942,9 +972,17 @@ async function beginListening() {
     });
   }
 
-  if (state.recognizer) {
-    state.recognizer.setLang(speakLang());
-    state.recognizer.start();
+  if (!state.recognizer) {
+    voiceUnavailable("Voice isn't available in this browser. You can type instead.");
+    return;
+  }
+
+  state.recognizer.setLang(speakLang());
+  const started = state.recognizer.start();
+  if (!started) {
+    state.wantListen = false;
+    voiceUnavailable("Couldn't start the microphone. Tap the mic to try again, or type instead.");
+    return;
   }
 
   $("#orb").classList.add("is-live");
@@ -993,9 +1031,21 @@ async function sendToAI(text) {
     state.speaking = true;
     setStatus("Speaking…");
     $("#live-hint").textContent = "Tap the mic to interrupt.";
-    await speak(data.reply, { lang: speakLang(), gender: voiceGender() });
-    state.speaking = false;
-    $("#live-hint").textContent = "Speak naturally. English, Hindi or Hinglish.";
+    let spoke = false;
+    try {
+      spoke = await speak(data.reply, { lang: speakLang(), gender: voiceGender() });
+    } finally {
+      state.speaking = false;
+    }
+    if (!spoke && state.active) {
+      // Mobile browsers sometimes drop speech that follows an async request.
+      // The per-message Replay button always runs inside a real gesture.
+      setStatus("Here for you");
+      $("#live-hint").textContent = "Tap Replay on my reply to hear it, or tap the mic to speak.";
+      toast("I couldn't play the voice. Tap Replay, or check your volume and silent mode.", 5200);
+    } else {
+      $("#live-hint").textContent = "Speak naturally. English, Hindi or Hinglish.";
+    }
   }
 
   if (state.active) beginListening();
@@ -1374,13 +1424,14 @@ function init() {
   setMutedUI();
   updateVoiceNotes();
   syncLockUI();
+  watchMicPermission();
   setTimeout(updateVoiceNotes, 1400);
 
   // iOS unlocks speech only from a real gesture. Prime on the first tap anywhere.
   document.addEventListener("pointerdown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=16").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=17").catch(() => {});
   }
 
   if (state.lock.enabled) {

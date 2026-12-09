@@ -9,20 +9,21 @@ export const isIOS =
 export const isWebKit =
   isIOS || (/Safari/i.test(UA) && !/Chrome|CriOS|Edg|OPR|SamsungBrowser/i.test(UA));
 export const isMobile =
-  /Android|iPhone|iPad|iPod|Mobile|SamsungBrowser/i.test(UA);
+  isIOS || /Android|iPhone|iPad|iPod|Mobile|SamsungBrowser/i.test(UA);
 
 /**
  * Wraps the browser recogniser so the rest of the app never touches it.
  * Emits one "utterance" per natural pause, not per fragment.
  */
-export function createRecognizer({ lang = "en-IN", onUtterance, onInterim, onError, onEnd }) {
+export function createRecognizer({ lang = "en-IN", onUtterance, onInterim, onError, onEnd, onStart }) {
   if (!Recognition) return null;
 
   const rec = new Recognition();
   rec.lang = lang;
-  // iOS/Safari ignores continuous finals: run one session per pause instead,
-  // and let the app restart it. Chromium keeps one long session.
-  rec.continuous = !isWebKit;
+  // Mobile recognisers are unreliable in continuous mode: Chrome Android
+  // often stops delivering results, and iOS ends the session at every pause
+  // anyway. One short session at a time, restarted by the app, is reliable.
+  rec.continuous = isMobile ? false : !isWebKit;
   rec.interimResults = true;
   rec.maxAlternatives = 1;
 
@@ -30,6 +31,8 @@ export function createRecognizer({ lang = "en-IN", onUtterance, onInterim, onErr
   let interim = "";
   let settle = null;
   let lastWasInterim = false;
+  let langFallbackUsed = false;
+  let retryWithFallback = false;
 
   // A natural pause should not cut a thought in half. A finalised phrase settles
   // quickly; speech that is still only interim gets a longer window so the
@@ -76,12 +79,34 @@ export function createRecognizer({ lang = "en-IN", onUtterance, onInterim, onErr
     if (buffer || interim) schedule();
   };
 
+  rec.onstart = () => {
+    onStart && onStart();
+  };
+
   rec.onerror = (event) => {
-    onError && onError(event.error || "unknown");
+    const error = (event && event.error) || "unknown";
+    // Some iOS builds reject en-IN for recognition. Switch once to en-US and
+    // let onend restart the session with the fallback language.
+    if (error === "language-not-supported" && !langFallbackUsed) {
+      langFallbackUsed = true;
+      retryWithFallback = true;
+      rec.lang = "en-US";
+      return;
+    }
+    onError && onError(error);
   };
 
   rec.onend = () => {
     flush();
+    if (retryWithFallback) {
+      retryWithFallback = false;
+      try {
+        rec.start();
+        return;
+      } catch {
+        /* fall through to the app's restart */
+      }
+    }
     onEnd && onEnd();
   };
 
@@ -89,8 +114,10 @@ export function createRecognizer({ lang = "en-IN", onUtterance, onInterim, onErr
     start() {
       try {
         rec.start();
+        return true;
       } catch {
-        /* already started: ignore */
+        // Already running is fine; anything else means the mic never opened.
+        return false;
       }
     },
     stop() {
@@ -105,6 +132,7 @@ export function createRecognizer({ lang = "en-IN", onUtterance, onInterim, onErr
       buffer = "";
       interim = "";
       lastWasInterim = false;
+      retryWithFallback = false;
       try {
         rec.abort();
       } catch {
@@ -188,23 +216,32 @@ if ("speechSynthesis" in window) {
 
 /**
  * iOS/Safari only allow the FIRST speak() inside a real tap/click handler.
- * Call this synchronously from a gesture: it opens a muted, instant utterance
- * so every later reply can speak after an API request.
+ * Call this synchronously from a gesture: it opens a muted utterance so every
+ * later reply can speak after an API request. Re-prime if the engine has been
+ * idle for a while, because some iOS versions lock the audio session again.
  */
-let primed = false;
+let primedAt = 0;
+let primeConfirmed = false;
 export function primeSpeech() {
   if (!("speechSynthesis" in window)) return;
   try {
     const synth = window.speechSynthesis;
     loadVoices();
     if (synth.paused) synth.resume();
-    if (primed) return;
-    primed = true;
+    // Re-prime if the engine was never confirmed or the session has gone cold.
+    if (primeConfirmed && Date.now() - primedAt < 30000) return;
+    primedAt = Date.now();
 
     const unlock = new SpeechSynthesisUtterance(" ");
     unlock.volume = 0;
-    unlock.rate = 10;
-    unlock.lang = "en-IN";
+    unlock.rate = 1;
+    unlock.lang = "en-US";
+    unlock.onstart = () => {
+      primeConfirmed = true;
+    };
+    unlock.onend = () => {
+      primeConfirmed = true;
+    };
     synth.speak(unlock);
   } catch {
     /* ignore */
@@ -345,10 +382,14 @@ function splitSpeech(text, max = 170) {
   );
 }
 
-function speakChunk(synth, text, lang, gender) {
+function speakChunk(synth, text, lang, gender, retry = false) {
   return new Promise((resolve) => {
-    const targetLang = effectiveLang(text, lang);
-    const voice = pickVoice(targetLang, gender);
+    const baseLang = effectiveLang(text, lang);
+    // If the first attempt never started, fall back to the most widely
+    // available English locale before giving up.
+    const targetLang =
+      retry && baseLang.toLowerCase().startsWith("en") ? "en-US" : baseLang;
+    const voice = retry ? null : pickVoice(targetLang, gender);
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = voice ? voice.lang : targetLang;
     if (voice) utterance.voice = voice;
@@ -359,52 +400,95 @@ function speakChunk(synth, text, lang, gender) {
     utterance.volume = 1;
 
     let done = false;
-    const finish = () => {
+    let started = false;
+    let watchdog = 0;
+    let cap = 0;
+
+    const finish = (spoke) => {
       if (done) return;
       done = true;
-      resolve();
+      clearTimeout(watchdog);
+      clearTimeout(cap);
+      resolve(Boolean(spoke || started));
     };
 
-    utterance.onend = finish;
-    utterance.onerror = finish;
-    setTimeout(finish, 18000);
+    utterance.onstart = () => {
+      started = true;
+    };
+    utterance.onend = () => finish(true);
+    utterance.onerror = (event) => {
+      // "interrupted" is what cancel() reports; it is not a real failure.
+      const error = event && event.error;
+      finish(started || error === "interrupted");
+    };
+
+    // Some Android/iOS builds silently drop an utterance after cancel().
+    // If it never starts, cancel it and retry once with the default voice.
+    watchdog = setTimeout(() => {
+      if (done || started || synth.speaking || synth.pending) return;
+      done = true;
+      try {
+        synth.cancel();
+      } catch {
+        /* ignore */
+      }
+      if (retry) {
+        resolve(false);
+        return;
+      }
+      setTimeout(() => {
+        speakChunk(synth, text, lang, gender, true).then(resolve);
+      }, 80);
+    }, 2200);
+
+    // Hard cap so a stuck utterance can never block the conversation.
+    cap = setTimeout(() => finish(started), 18000);
 
     try {
       if (synth.paused) synth.resume();
       synth.speak(utterance);
     } catch {
-      finish();
+      finish(false);
     }
   });
 }
 
 export async function speak(text, { lang = "en-IN", gender = "male" } = {}) {
-  if (!("speechSynthesis" in window) || !text) return;
+  if (!("speechSynthesis" in window) || !text) return false;
 
-  await voicesReady;
+  // On phones getVoices() can stay empty for a while. Do not hold the reply
+  // hostage: speak with the engine default if the list never settles.
+  await Promise.race([
+    voicesReady,
+    new Promise((resolve) => setTimeout(resolve, isMobile ? 700 : 1500)),
+  ]);
 
   const synth = window.speechSynthesis;
   const chunks = splitSpeech(text);
-  if (!chunks.length) return;
+  if (!chunks.length) return false;
 
   try {
     if (synth.paused) synth.resume();
-    synth.cancel();
+    // Only cancel when something is actually queued. An unconditional cancel
+    // right before speak() is a known Android/iOS way to lose the utterance.
+    if (synth.speaking || synth.pending) {
+      synth.cancel();
+      await new Promise((resolve) => setTimeout(resolve, isMobile ? 160 : 60));
+    }
   } catch {
     /* ignore */
   }
 
-  // Chrome can drop an utterance queued in the same tick as cancel().
-  // A slightly longer beat also stops the first syllable being clipped.
-  await new Promise((resolve) => setTimeout(resolve, 90));
-
+  let spoke = false;
   for (let i = 0; i < chunks.length; i += 1) {
-    await speakChunk(synth, chunks[i], lang, gender);
+    const ok = await speakChunk(synth, chunks[i], lang, gender);
+    spoke = spoke || ok;
     // A short breath between chunks; the voice feels less machine-gun.
     if (i < chunks.length - 1) {
       await new Promise((resolve) => setTimeout(resolve, 120));
     }
   }
+  return spoke;
 }
 
 export function stopSpeaking() {
