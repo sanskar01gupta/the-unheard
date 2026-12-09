@@ -5,8 +5,8 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=15";
-import * as api from "./api.js?v=15";
+} from "./store.js?v=16";
+import * as api from "./api.js?v=16";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   primeSpeech,
   isMobile,
   isWebKit,
-} from "./voice.js?v=15";
+} from "./voice.js?v=16";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -1380,7 +1380,7 @@ function init() {
   document.addEventListener("pointerdown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=15").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=16").catch(() => {});
   }
 
   if (state.lock.enabled) {

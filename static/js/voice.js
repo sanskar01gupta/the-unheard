@@ -246,11 +246,15 @@ function scoreVoice(voice, lang, gender) {
   if (voiceGender === gender) score += 45;
   else if (voiceGender && voiceGender !== gender) score -= 30;
 
-  if (/natural|neural/.test(name)) score += 30;
-  if (/google/.test(name)) score += 18;
-  if (/online/.test(name)) score += 12;
+  if (/natural|neural/.test(name)) score += 40;
+  if (/google/.test(name)) score += 20;
+  if (/online/.test(name)) score += 14;
   if (!voice.localService) score += 6;
   if (/desktop/.test(name)) score -= 12;
+  if (/compact|espeak|robot|synthetic/.test(name)) score -= 28;
+  if (/aria|jenny|neerja|prabhat|swara|madhur|aditi|kalpana|ravi|heera|samantha|ava|serena/.test(name)) {
+    score += 10;
+  }
 
   return score;
 }
@@ -287,26 +291,52 @@ function effectiveLang(text, lang) {
   return lang;
 }
 
-/** Chrome cuts a single utterance at ~15s. Keep each chunk comfortably under it. */
+/**
+ * Chrome cuts a single utterance at ~15s. Keep each chunk comfortably under it.
+ * Break at sentence ends first, then at commas, so a long thought gets a
+ * natural breath instead of being sliced mid-phrase.
+ */
 function splitSpeech(text, max = 170) {
   const clean = (text || "").replace(/\s+/g, " ").trim();
-  if (clean.length <= max) return clean ? [clean] : [];
+  if (!clean) return [];
+  if (clean.length <= max) return [clean];
 
-  const parts = clean.match(/[^.!?।]+[.!?।]*/g) || [clean];
+  const sentences = clean.match(/[^.!?।]+[.!?।]*/g) || [clean];
+  const pieces = [];
+
+  sentences.forEach((sentence) => {
+    const s = sentence.trim();
+    if (!s) return;
+    if (s.length <= max * 1.2) {
+      pieces.push(s);
+      return;
+    }
+    const clauses = s.match(/[^,;:—–]+[,;:—–]*/g) || [s];
+    let current = "";
+    clauses.forEach((clause) => {
+      const c = clause.trim();
+      if (!c) return;
+      if (!current) current = c;
+      else if (`${current} ${c}`.length <= max) current = `${current} ${c}`;
+      else {
+        pieces.push(current);
+        current = c;
+      }
+    });
+    if (current) pieces.push(current);
+  });
+
+  // Merge very small pieces so the voice does not stop every few words.
   const chunks = [];
-  let current = "";
-
-  parts.forEach((part) => {
-    const piece = part.trim();
+  pieces.forEach((piece) => {
     if (!piece) return;
-    if (!current) current = piece;
-    else if (`${current} ${piece}`.length <= max) current = `${current} ${piece}`;
-    else {
-      chunks.push(current);
-      current = piece;
+    const last = chunks.length - 1;
+    if (last >= 0 && `${chunks[last]} ${piece}`.length <= max) {
+      chunks[last] = `${chunks[last]} ${piece}`;
+    } else {
+      chunks.push(piece);
     }
   });
-  if (current) chunks.push(current);
 
   return chunks.flatMap((chunk) =>
     chunk.length <= max * 1.5
@@ -322,8 +352,10 @@ function speakChunk(synth, text, lang, gender) {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = voice ? voice.lang : targetLang;
     if (voice) utterance.voice = voice;
-    utterance.rate = 0.9;
-    utterance.pitch = gender === "female" ? 1.01 : 0.96;
+    // Slightly under natural pace, with a warmer pitch. Short lines are given
+    // a touch more room so a greeting never sounds clipped or rushed.
+    utterance.rate = text.length <= 60 ? 0.86 : 0.9;
+    utterance.pitch = gender === "female" ? 1.0 : 0.95;
     utterance.volume = 1;
 
     let done = false;
@@ -363,10 +395,15 @@ export async function speak(text, { lang = "en-IN", gender = "male" } = {}) {
   }
 
   // Chrome can drop an utterance queued in the same tick as cancel().
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  // A slightly longer beat also stops the first syllable being clipped.
+  await new Promise((resolve) => setTimeout(resolve, 90));
 
-  for (const chunk of chunks) {
-    await speakChunk(synth, chunk, lang, gender);
+  for (let i = 0; i < chunks.length; i += 1) {
+    await speakChunk(synth, chunks[i], lang, gender);
+    // A short breath between chunks; the voice feels less machine-gun.
+    if (i < chunks.length - 1) {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
   }
 }
 
