@@ -9,14 +9,33 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>The Unheard</title>
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="stylesheet" href="/static/css/tokens.css?v=11" />
-  <link rel="stylesheet" href="/static/css/app.css?v=11" />
+  <link rel="stylesheet" href="/static/css/tokens.css?v=13" />
+  <link rel="stylesheet" href="/static/css/app.css?v=13" />
 </head>
 <body data-screen="s-welcome">
   <div class="ambient" aria-hidden="true"></div>
   <div class="horizon" aria-hidden="true"></div>
 
   <main class="app" id="app">
+
+    <!-- L · APP LOCK -->
+    <section class="screen screen--lock" id="s-lock" aria-labelledby="lock-title">
+      <div class="lock-glow" aria-hidden="true"></div>
+      <div class="brand brand--sm">THE UNHEARD</div>
+      <div class="lock-body">
+        <div class="lock-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+        </div>
+        <h1 id="lock-title">This space is locked.</h1>
+        <p class="lede">Enter your 4-digit PIN to continue.</p>
+        <form class="lock-form" id="lock-form">
+          <input class="pin-input" id="lock-unlock-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" aria-label="4-digit PIN" />
+          <p class="lock-error" id="lock-error" role="alert" hidden></p>
+          <button class="btn btn--primary" type="submit">Unlock</button>
+        </form>
+        <p class="fine fine--center">Your PIN stays on this device.</p>
+      </div>
+    </section>
 
     <!-- A · WELCOME -->
     <section class="screen screen--welcome is-active" id="s-welcome" aria-labelledby="welcome-title">
@@ -25,6 +44,10 @@
       <div class="welcome-copy">
         <h1 id="welcome-title">Some things are easier to say when nobody is judging.</h1>
         <p class="lede">A little space to slow down, speak freely, and hear your own thoughts.</p>
+        <p class="privacy-note">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          <span>A safe, private space. Nothing you say here is judged or stored on a server.</span>
+        </p>
         <p class="fine">No pressure to explain everything. No need to have the right words.</p>
       </div>
       <div class="stack-end">
@@ -283,6 +306,16 @@
       </div>
 
       <div class="panel">
+        <h2 class="panel-title">App lock</h2>
+        <p class="fine" id="lock-status">App lock is off. Add a 4-digit PIN to keep this space private.</p>
+        <div class="lock-actions">
+          <button class="btn btn--ghost btn--sm" id="btn-lock-toggle">Turn on app lock</button>
+          <button class="btn btn--ghost btn--sm" id="btn-lock-change" hidden>Change PIN</button>
+          <button class="btn btn--ghost btn--sm" id="btn-lock-now" hidden>Lock now</button>
+        </div>
+      </div>
+
+      <div class="panel">
         <h2 class="panel-title">Privacy</h2>
         <p class="fine">Your words are sent to the app to shape a reply. We don&rsquo;t store conversations on a server. Reflections and thoughts live only in this browser, and deleting them here removes them from this device.</p>
         <button class="btn btn--danger btn--sm btn--full" id="btn-delete-data">Delete all my data</button>
@@ -332,8 +365,25 @@
     </div>
   </div>
 
+  <!-- app-lock sheet -->
+  <div class="sheet" id="sheet-lock" hidden>
+    <div class="sheet-backdrop" id="lock-sheet-backdrop"></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="lock-sheet-title">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <h2 id="lock-sheet-title">Set an app lock</h2>
+      <p class="fine" id="lock-sheet-copy">Choose a 4-digit PIN. You&rsquo;ll need it each time you open The Unheard.</p>
+      <input class="pin-input" id="lock-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="New 4-digit PIN" aria-label="New 4-digit PIN" />
+      <input class="pin-input" id="lock-pin-confirm" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Confirm PIN" aria-label="Confirm 4-digit PIN" />
+      <p class="lock-error" id="lock-sheet-error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button class="btn btn--ghost btn--sm" id="btn-lock-cancel">Cancel</button>
+        <button class="btn btn--primary btn--sm" id="btn-lock-save">Save PIN</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/app.js?v=11"></script>
+  <script type="module" src="/static/js/app.js?v=13"></script>
 </body>
 </html>

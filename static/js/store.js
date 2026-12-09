@@ -1,4 +1,5 @@
 const KEY = "unheard.v1";
+const LOCK_KEY = "unheard.lock.v1";
 
 export function loadState() {
   try {
@@ -32,6 +33,41 @@ export function saveState(state) {
 export function clearState() {
   try {
     localStorage.removeItem(KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function loadLock() {
+  try {
+    const raw = localStorage.getItem(LOCK_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return {
+      enabled: Boolean(parsed.enabled && parsed.hash),
+      hash: typeof parsed.hash === "string" ? parsed.hash : "",
+    };
+  } catch {
+    return { enabled: false, hash: "" };
+  }
+}
+
+export function saveLock(lock) {
+  try {
+    localStorage.setItem(
+      LOCK_KEY,
+      JSON.stringify({
+        enabled: Boolean(lock.enabled && lock.hash),
+        hash: lock.hash || "",
+      })
+    );
+  } catch {
+    /* storage blocked: lock stays for this session only */
+  }
+}
+
+export function clearLock() {
+  try {
+    localStorage.removeItem(LOCK_KEY);
   } catch {
     /* ignore */
   }

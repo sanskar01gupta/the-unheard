@@ -1,5 +1,12 @@
-import { loadState, saveState, clearState } from "./store.js?v=11";
-import * as api from "./api.js?v=11";
+import {
+  loadState,
+  saveState,
+  clearState,
+  loadLock,
+  saveLock,
+  clearLock,
+} from "./store.js?v=13";
+import * as api from "./api.js?v=13";
 import {
   speechSupported,
   createRecognizer,
@@ -11,7 +18,7 @@ import {
   primeSpeech,
   isMobile,
   isWebKit,
-} from "./voice.js?v=11";
+} from "./voice.js?v=13";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -40,6 +47,9 @@ const state = {
   recognizer: null,
   stopMeter: null,
   quickRecognizer: null,
+  lock: loadLock(),
+  lockMode: "set",
+  locked: false,
 };
 
 // A companion voice, not a stranger's default. Male unless they choose otherwise.
@@ -179,6 +189,157 @@ function updateVoiceNotes() {
 function persistProfile() {
   saveState(state);
 }
+
+/* ---------------- app lock ---------------- */
+
+async function hashPin(pin) {
+  const value = `unheard:${pin}`;
+  if (window.crypto && crypto.subtle) {
+    try {
+      const digest = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(value)
+      );
+      return Array.from(new Uint8Array(digest))
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
+    } catch {
+      /* fall through to the local fallback */
+    }
+  }
+  return btoa(value);
+}
+
+function syncLockUI() {
+  const on = Boolean(state.lock.enabled);
+  $("#lock-status").textContent = on
+    ? "App lock is on. You'll need your PIN each time you open The Unheard."
+    : "App lock is off. Add a 4-digit PIN to keep this space private.";
+  $("#btn-lock-toggle").textContent = on ? "Turn off app lock" : "Turn on app lock";
+  $("#btn-lock-change").hidden = !on;
+  $("#btn-lock-now").hidden = !on;
+}
+
+function stopLiveWork() {
+  state.active = false;
+  state.wantListen = false;
+  state.speaking = false;
+  if (state.recognizer) state.recognizer.abort();
+  stopSpeaking();
+  stopWave();
+  hideNudges();
+  clearInterval(state.timerId);
+}
+
+function showLock() {
+  state.locked = true;
+  $("#lock-error").hidden = true;
+  $("#lock-unlock-pin").value = "";
+  show("s-lock");
+  setTimeout(() => $("#lock-unlock-pin").focus(), 60);
+}
+
+async function unlockApp(event) {
+  if (event) event.preventDefault();
+  const input = $("#lock-unlock-pin");
+  const error = $("#lock-error");
+  const pin = input.value.trim();
+
+  if (!/^\d{4}$/.test(pin)) {
+    error.textContent = "Enter the 4-digit PIN.";
+    error.hidden = false;
+    return;
+  }
+
+  if ((await hashPin(pin)) !== state.lock.hash) {
+    error.textContent = "That PIN doesn't match. Try again.";
+    error.hidden = false;
+    input.value = "";
+    input.focus();
+    return;
+  }
+
+  state.locked = false;
+  error.hidden = true;
+  if (state.profile.onboarded) setTab("home");
+  else show("s-welcome");
+}
+
+function openLockSheet(mode) {
+  state.lockMode = mode;
+  const setting = mode !== "off";
+  $("#lock-sheet-title").textContent =
+    mode === "off" ? "Turn off app lock" : mode === "change" ? "Change your PIN" : "Set an app lock";
+  $("#lock-sheet-copy").textContent =
+    mode === "off"
+      ? "Enter your current PIN to remove the lock."
+      : "Choose a 4-digit PIN. You'll need it each time you open The Unheard.";
+  $("#lock-pin").placeholder = setting ? "New 4-digit PIN" : "Current PIN";
+  $("#lock-pin").setAttribute("aria-label", setting ? "New 4-digit PIN" : "Current PIN");
+  $("#lock-pin").value = "";
+  $("#lock-pin-confirm").value = "";
+  $("#lock-pin-confirm").hidden = !setting;
+  $("#lock-sheet-error").hidden = true;
+  $("#btn-lock-save").textContent = mode === "off" ? "Turn off" : "Save PIN";
+  $("#sheet-lock").hidden = false;
+  setTimeout(() => $("#lock-pin").focus(), 60);
+}
+
+function closeLockSheet() {
+  $("#sheet-lock").hidden = true;
+}
+
+async function saveLockPin() {
+  const pin = $("#lock-pin").value.trim();
+  const confirmPin = $("#lock-pin-confirm").value.trim();
+  const error = $("#lock-sheet-error");
+
+  if (!/^\d{4}$/.test(pin)) {
+    error.textContent = "Use exactly 4 digits.";
+    error.hidden = false;
+    return;
+  }
+
+  if (state.lockMode === "off") {
+    if ((await hashPin(pin)) !== state.lock.hash) {
+      error.textContent = "That PIN doesn't match.";
+      error.hidden = false;
+      return;
+    }
+    state.lock = { enabled: false, hash: "" };
+    saveLock(state.lock);
+    syncLockUI();
+    closeLockSheet();
+    toast("App lock turned off.");
+    return;
+  }
+
+  if (pin !== confirmPin) {
+    error.textContent = "The two PINs don't match.";
+    error.hidden = false;
+    return;
+  }
+
+  state.lock = { enabled: true, hash: await hashPin(pin) };
+  saveLock(state.lock);
+  syncLockUI();
+  closeLockSheet();
+  toast(state.lockMode === "change" ? "PIN updated." : "App lock is on.");
+}
+
+// Re-lock when the app has been out of view for a while.
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    hiddenAt = Date.now();
+    return;
+  }
+  if (state.lock.enabled && hiddenAt && Date.now() - hiddenAt > 60000 && !state.locked) {
+    stopLiveWork();
+    showLock();
+  }
+  hiddenAt = 0;
+});
 
 /* ---------------- onboarding ---------------- */
 
@@ -1007,6 +1168,7 @@ function deleteEverything() {
   );
   if (!ok) return;
   clearState();
+  clearLock();
   window.location.reload();
 }
 
@@ -1073,6 +1235,31 @@ function wire() {
 
   $("#btn-onboard-back").addEventListener("click", () => setStep(Math.max(1, state.step - 1)));
   $("#btn-profile-voice-preview").addEventListener("click", previewVoice);
+
+  $("#lock-form").addEventListener("submit", unlockApp);
+  $("#btn-lock-toggle").addEventListener("click", () => {
+    openLockSheet(state.lock.enabled ? "off" : "set");
+  });
+  $("#btn-lock-change").addEventListener("click", () => openLockSheet("change"));
+  $("#btn-lock-now").addEventListener("click", () => {
+    stopLiveWork();
+    showLock();
+  });
+  $("#btn-lock-cancel").addEventListener("click", closeLockSheet);
+  $("#lock-sheet-backdrop").addEventListener("click", closeLockSheet);
+  $("#btn-lock-save").addEventListener("click", saveLockPin);
+  $("#lock-pin").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      $("#lock-pin-confirm").hidden ? saveLockPin() : $("#lock-pin-confirm").focus();
+    }
+  });
+  $("#lock-pin-confirm").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      saveLockPin();
+    }
+  });
   $("#btn-onboard-voice").addEventListener("click", () => {
     startDictate($("#btn-onboard-voice"), $("#in-name"), false);
   });
@@ -1186,16 +1373,19 @@ function init() {
   restoreChips();
   setMutedUI();
   updateVoiceNotes();
+  syncLockUI();
   setTimeout(updateVoiceNotes, 1400);
 
   // iOS unlocks speech only from a real gesture. Prime on the first tap anywhere.
   document.addEventListener("pointerdown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=11").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=13").catch(() => {});
   }
 
-  if (state.profile.onboarded) {
+  if (state.lock.enabled) {
+    showLock();
+  } else if (state.profile.onboarded) {
     setTab("home");
   } else {
     show("s-welcome");
