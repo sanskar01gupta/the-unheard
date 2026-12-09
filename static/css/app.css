@@ -279,19 +279,6 @@ h2 { font-size: var(--text-xl); }
 .screen--welcome .lede { max-width: 32ch; }
 .screen--welcome .fine { max-width: 34ch; }
 
-.privacy-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 14px 0 0;
-  max-width: 36ch;
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--muted-2);
-}
-
-.privacy-note svg { flex: 0 0 auto; margin-top: 2px; color: var(--accent-2); }
-
 .stack-end { display: flex; flex-direction: column; gap: 10px; }
 
 /* ---------------- app lock ---------------- */
