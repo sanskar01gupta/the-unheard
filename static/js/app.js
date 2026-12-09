@@ -870,8 +870,8 @@ function handleSpeechError(error) {
     return;
   }
   if (error === "network") {
-    // Recognition needs a connection. Let them retry instead of ending voice.
-    toast("The voice service lost connection. Tap the mic to try again.", 4200);
+    // Recognition needs a connection. Stop the restart loop and offer a retry.
+    voiceUnavailable("The voice service lost connection. Tap Try voice again, or type instead.");
     return;
   }
   if (error === "language-not-supported") {
