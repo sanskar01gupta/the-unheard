@@ -5,8 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=17";
-import * as api from "./api.js?v=17";
+} from "./store.js?v=18";
+import * as api from "./api.js?v=18";
+import { localReply } from "./fallback.js?v=18";
 import {
   speechSupported,
   createRecognizer,
@@ -17,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=17";
+} from "./voice.js?v=18";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -1014,8 +1015,11 @@ async function sendToAI(text) {
       history: state.history.slice(0, -1),
       turn: state.turn,
     });
-  } catch {
-    data = { reply: "I lost the connection for a second. Say that once more?", end: false };
+  } catch (error) {
+    // The API may be offline, blocked by preview protection, or slow. Keep the
+    // conversation going with the local rules, especially the safety replies.
+    console.warn("The Unheard: API unavailable, using the local reply.", error);
+    data = { reply: localReply(clean), mode: "local", end: false };
   }
 
   state.turn += 1;
@@ -1431,7 +1435,7 @@ function init() {
   document.addEventListener("pointerdown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=17").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=18").catch(() => {});
   }
 
   if (state.lock.enabled) {
