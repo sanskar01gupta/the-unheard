@@ -74,14 +74,22 @@ TOPICS: List[Tuple[str, str, List[str]]] = [
         "family", "mother", "mom", "father", "dad", "parents", "brother",
         "sister", "in-laws", "home",
     ]),
+    ("friendship", "your friendships", [
+        "friend", "friends", "friendship", "buddy", "yaar", "dost",
+    ]),
+    ("study", "studies", [
+        "exam", "exams", "college", "study", "studies", "school", "marks",
+        "result", "semester", "course",
+    ]),
     ("loneliness", "feeling alone", [
         "alone", "lonely", "loneliness", "nobody", "no one", "isolated",
         "empty", "no friends", "unseen",
     ]),
     ("health", "your health", [
-        "health", "sleep", "insomnia", "tired", "exhausted", "panic",
-        "anxiety", "anxious", "stress", "stressed", "body", "pain", "bp",
-        "blood pressure", "chest",
+        "health", "sleep", "insomnia", "tired", "tiredness", "exhausted",
+        "exhaustion", "rest", "rested", "burnout", "burnt out", "drained",
+        "panic", "anxiety", "anxious", "stress", "stressed", "body", "pain",
+        "bp", "blood pressure", "chest",
     ]),
     ("anger", "anger", [
         "angry", "anger", "frustrated", "irritated", "rage", "fight",
@@ -89,26 +97,29 @@ TOPICS: List[Tuple[str, str, List[str]]] = [
     ]),
 ]
 
+# Warm, spoken acknowledgements. No quoted echoes, no clinical phrasing: a
+# friend would say these, not a form. A gentle invitation is added separately
+# so the person always has room to keep going.
 REFLECTIONS: Dict[str, List[str]] = {
     "selfworth": [
-        "You're being harder on yourself than you'd ever be on a friend.",
-        "That's a heavy sentence to carry about yourself.",
-        "It sounds like you've been keeping score against yourself.",
+        "That's a harsh way to talk about yourself, and I don't think it's fair to you.",
+        "You've been carrying a version of yourself you don't deserve to believe.",
+        "I hear how convinced you sound, and I'm not sure you should be.",
     ],
     "marriage": [
-        "That kind of distance builds quietly, and it's heavy to carry alone.",
-        "You still care. That's usually why it hurts this much.",
+        "That distance with someone close is a lonely thing to sit inside.",
         "It sounds like you miss being understood by the person closest to you.",
+        "You still care. That's usually why it stings this much.",
     ],
     "fatherhood": [
-        "Being a father while carrying your own things is a lot to hold at once.",
+        "Wanting to be present while you're running on empty is a hard place to be.",
         "You're trying to protect them from something you're still carrying.",
-        "It sounds like you want to be present, and something keeps pulling you away.",
+        "It sounds like you want to be there, and something keeps pulling you away.",
     ],
     "work": [
-        "Work has a way of following you home, even when the laptop is closed.",
-        "You sound tired in a way a weekend won't fix.",
-        "It's less about the work and more about what it's costing you.",
+        "Work has a way of staying in the room even after you've left it.",
+        "That sounds like a long stretch of giving more than you have.",
+        "It feels less about the work and more about what it's costing you.",
     ],
     "money": [
         "Money worry doesn't stay in one room. It follows you into the others.",
@@ -116,29 +127,39 @@ REFLECTIONS: Dict[str, List[str]] = {
         "It sounds like you're doing the maths even when you're trying to rest.",
     ],
     "family": [
-        "Family is often the hardest place to say the true thing.",
+        "Family can be the hardest place to say the true thing.",
         "You've been keeping the peace, and it's costing you something.",
         "It sounds like you're the one expected to hold it together.",
     ],
+    "friendship": [
+        "Old friendships can stay with you longer than people expect.",
+        "It sounds like that friendship still takes up room in your mind.",
+        "That kind of distance from a friend can sit with you.",
+    ],
+    "study": [
+        "Pressure around studies can make everything else feel smaller.",
+        "It sounds like you're carrying a lot of expectation right now.",
+        "That kind of worry follows you out of the classroom.",
+    ],
     "loneliness": [
         "Being around people and still feeling alone is its own kind of heavy.",
-        "You said that quietly, but it landed.",
         "It sounds like you've stopped expecting anyone to ask.",
+        "That kind of quiet can get loud after a while.",
     ],
     "health": [
-        "Your body has been keeping the score for a while now.",
-        "It sounds like rest isn't restoring you anymore.",
-        "That's not laziness. That's something running low.",
+        "That tiredness sounds like more than a long week.",
+        "You sound tired in a way that sleep doesn't fix.",
+        "That's not laziness. Something in you is running low.",
     ],
     "anger": [
         "Anger usually shows up where something else didn't get said.",
-        "It sounds like you've been swallowing a lot and it has to go somewhere.",
+        "It sounds like you've been swallowing a lot, and it has to go somewhere.",
         "You're not a bad person for feeling that.",
     ],
     "general": [
-        "That sounds like a lot to hold on your own.",
-        "Thank you for saying that out loud.",
-        "I'm still here. Take your time.",
+        "That sounds like a lot to carry quietly.",
+        "I'm glad you said it out loud.",
+        "I hear you.",
         "It sounds like this has been sitting with you for a while.",
         "There's more underneath that, I think.",
     ],
@@ -310,29 +331,100 @@ STOPWORDS = {
 
 WORD_RE = re.compile(r"[A-Za-z\u0900-\u097F]+(?:['’][A-Za-z]+)?")
 
-FOCUS_REFLECTIONS = [
-    '"{focus}" — that is the part that stayed with me.',
-    'You mentioned "{focus}".',
-    'So "{focus}" is what is sitting on you right now.',
-    'The way you said "{focus}" landed.',
-    'There is more underneath "{focus}" than you said out loud.',
-    'So it is "{focus}". Say more, if you want.',
-    '"{focus}" — I am still with that.',
-    'That line about "{focus}" is the one I keep hearing.',
+# The conversation deepens one step at a time. A good listener does not jump to
+# "why do you feel that way"; they stay with the situation first, then the
+# moment, then what it means, and only much later what might help.
+DEPTH_LADDER: List[List[str]] = [
+    [
+        "Tell me a little more, if you want.",
+        "What's been on your mind about it?",
+        "I'm listening — take your time with it.",
+        "How has it been sitting with you?",
+    ],
+    [
+        "What happened the last time it felt like that?",
+        "When did you first notice it?",
+        "How long has it been like this?",
+        "What does a day like that look like for you?",
+    ],
+    [
+        "What was going on inside you when that happened?",
+        "What part of it stays with you the most?",
+        "What do you wish someone understood about it?",
+        "Which moment keeps coming back to you?",
+    ],
+    [
+        "What do you wish had happened instead?",
+        "What has it been costing you?",
+        "What would you want to say if no one would judge it?",
+        "What do you need that you haven't asked for?",
+    ],
+    [
+        "Who else knows this about you?",
+        "What would make it a little lighter this week?",
+        "Is there one small thing you'd want to change?",
+        "What would you want to be different a month from now?",
+    ],
 ]
 
-FOCUS_QUESTIONS = [
-    'What part of "{focus}" is heaviest right now?',
-    'What happened with "{focus}" today?',
-    'When did "{focus}" start feeling like this?',
-    'What do you wish someone understood about "{focus}"?',
-    'Which part of "{focus}" do you keep replaying?',
-    'What has "{focus}" been costing you?',
-    'What is the part of "{focus}" you have not said yet?',
-    'Who else knows about "{focus}"?',
-    'What were you feeling right before "{focus}"?',
-    'What would you want to say about "{focus}" if I was not here?',
-]
+# A question about the same subject, in their own context, for the second turn.
+TOPIC_MOMENT_QUESTIONS: Dict[str, List[str]] = {
+    "work": [
+        "What happened at work the last time it felt like this?",
+        "Which part of work is weighing on you most right now?",
+        "What does a workday look like when it gets like this?",
+    ],
+    "marriage": [
+        "What happened between you two the last time it felt like this?",
+        "What part of the relationship is heaviest right now?",
+        "When did you last feel understood by her?",
+    ],
+    "family": [
+        "What happened at home the last time it felt like this?",
+        "Which part of family is weighing on you most?",
+        "What does it feel like when you're all together?",
+    ],
+    "friendship": [
+        "What happened with your friend the last time it felt like this?",
+        "What part of that friendship is on your mind most?",
+        "When did you last feel close to them?",
+    ],
+    "study": [
+        "What happened with your studies the last time it felt like this?",
+        "Which part of it is weighing on you most right now?",
+        "What does a study day feel like when it gets like this?",
+    ],
+    "money": [
+        "What's been happening with money lately?",
+        "Which part of the money worry is heaviest?",
+        "What does the pressure look like day to day?",
+    ],
+    "health": [
+        "How long has your body been feeling this way?",
+        "What does the tiredness feel like on a normal day?",
+        "When did you last feel rested?",
+    ],
+    "loneliness": [
+        "When did the loneliness hit you most?",
+        "What does an ordinary evening look like for you?",
+        "Who do you wish would check in on you?",
+    ],
+    "anger": [
+        "What happened just before it came up?",
+        "What was the moment that set it off?",
+        "Where does the anger usually land?",
+    ],
+    "selfworth": [
+        "What made you start feeling this way about yourself?",
+        "When did you begin believing that about yourself?",
+        "Whose voice does that sound like?",
+    ],
+    "fatherhood": [
+        "What moment with your child is staying with you?",
+        "What's been hardest about being a father lately?",
+        "What do you wish you had more room for?",
+    ],
+}
 
 
 def _pick(items: List[str], seed: int) -> str:
@@ -511,69 +603,25 @@ def _profile_context_question(profile: Dict, seed: int) -> str:
     return "What's been on your mind lately?"
 
 
-TOPIC_QUESTIONS = {
-    "work": [
-        "What happened at work?",
-        "What part of work has been the hardest part?",
-        "What about work is sitting with you most?",
-        "What happened at the workplace today?",
-    ],
-    "marriage": [
-        "What happened between you two?",
-        "What part of this relationship is weighing on you most?",
-    ],
-    "family": [
-        "What happened at home?",
-        "What part of family is weighing on you most?",
-    ],
-    "money": [
-        "What's been going on with money?",
-        "What part of the money worry is heaviest?",
-    ],
-    "health": [
-        "What's been going on with your health?",
-        "What has your body been telling you lately?",
-    ],
-    "loneliness": [
-        "When did this feeling of being alone hit you most?",
-        "What has that loneliness been like lately?",
-    ],
-    "anger": [
-        "What happened that brought this up?",
-        "What was the moment that set it off?",
-    ],
-    "selfworth": [
-        "What made you feel this way about yourself?",
-        "When did this feeling about yourself start?",
-    ],
-    "fatherhood": [
-        "What's been hard about being a father lately?",
-        "What moment with your child is staying with you?",
-    ],
-}
+def _depth_question(topic: str, depth: int, seed: int, previous: str) -> str:
+    """One open question, at the pace the conversation has earned.
 
-
-def _follow_up(focus: str, topic: str, seed: int, previous: str, profile: Dict) -> str:
-    # Prefer topic-specific follow-ups when we know the context (work/family/etc.).
-    # Use the person's own focus phrase only when there's no known topic bucket.
-    use_focus = bool(focus) and topic == "general"
-    if topic in TOPIC_QUESTIONS and not use_focus:
-        pool = TOPIC_QUESTIONS[topic]
-    elif use_focus:
-        pool = FOCUS_QUESTIONS
+    Depth 0 leaves room to say more, depth 1 asks for a real moment, depth 2
+    asks what it was like inside, depth 3 what it means or costs, depth 4 what
+    might help. Nothing here suggests a feeling or a diagnosis.
+    """
+    level = max(0, min(depth, len(DEPTH_LADDER) - 1))
+    if level == 1:
+        pool = TOPIC_MOMENT_QUESTIONS.get(topic) or DEPTH_LADDER[1]
     else:
-        # No clear context yet: use what the user already shared in profile.
-        return _profile_context_question(profile, seed)
+        pool = DEPTH_LADDER[level]
 
     for offset in range(len(pool)):
         question = pool[(seed + offset) % len(pool)]
-        if use_focus and "{focus}" in question:
-            question = question.format(focus=focus)
         if previous and question in previous:
             continue
         return question
-    question = pool[seed % len(pool)]
-    return question.format(focus=focus) if (use_focus and "{focus}" in question) else question
+    return pool[seed % len(pool)]
 
 
 def respond(
@@ -622,7 +670,7 @@ def respond(
 
     if wants_listen_only(text):
         reply = (
-            f'Okay. I\'m listening. Stay with "{focus}" as long as you need.'
+            "Okay. I'm listening. Take as long as you need with it."
             if focus
             else _pick(LISTEN_ACK, seed)
         )
@@ -630,49 +678,29 @@ def respond(
 
     if asks_for_help(text):
         reply = (
-            f'I won\'t hand you a checklist. What part of "{focus}" feels stuck?'
+            "I won't hand you a checklist. Let's stay with this together — what part feels stuck?"
             if focus
             else "I can stay with this with you. What part feels hardest right now?"
         )
         return {"reply": reply, "mode": "rules", "topic": topic, "end": False}
 
-    content_words = [
-        token for token in WORD_RE.findall(text)
-        if token.lower() not in STOPWORDS and len(token) > 2
-    ]
-    substantive = len(content_words) >= 2
+    depth = max(0, min(turn, len(DEPTH_LADDER) - 1))
 
-    # User gave a real subject: stay on it and dig deeper without leading.
+    # Stay on their subject and deepen one step at a time. No quoted echoes and
+    # no clinical questioning: just a warm acknowledgement and an invitation.
     if focus or topic != "general":
-        if focus:
-            reply = _pick(FOCUS_REFLECTIONS, seed).format(focus=focus)
-        else:
-            pool = REFLECTIONS.get(topic, REFLECTIONS["general"])
-            reply = _pick(pool, seed)
-
-        # Ask one gentle follow-up about the same subject (not leading).
-        if substantive or focus or topic != "general":
-            follow = _follow_up(focus, topic, seed + 3, previous, profile)
-            if follow and follow not in reply:
-                reply = f"{reply} {follow}"
+        reflection = _pick(REFLECTIONS.get(topic, REFLECTIONS["general"]), seed)
+        follow = _depth_question(topic, depth, seed + 3, previous)
+        reply = f"{reflection} {follow}" if follow and follow not in reflection else reflection
     else:
         # No clear context yet. Don't guess. Use their profile to find context.
         reply = _profile_context_question(profile, seed)
 
     # Never repeat the exact previous line.
     if previous and reply[:45] == previous[:45]:
-        if focus:
-            reply = _pick(FOCUS_REFLECTIONS, seed + 1).format(focus=focus)
-            follow = _follow_up(focus, topic, seed + 5, previous, profile)
-            if follow:
-                reply = f"{reply} {follow}"
-        elif topic != "general":
-            reply = _pick(REFLECTIONS.get(topic, REFLECTIONS["general"]), seed + 1)
-            follow = _follow_up("", topic, seed + 5, previous, profile)
-            if follow:
-                reply = f"{reply} {follow}"
-        else:
-            reply = _profile_context_question(profile, seed + 1)
+        reflection = _pick(REFLECTIONS.get(topic, REFLECTIONS["general"]), seed + 1)
+        follow = _depth_question(topic, depth, seed + 5, previous)
+        reply = f"{reflection} {follow}" if follow and follow not in reflection else reflection
 
     return {"reply": reply, "mode": "rules", "topic": topic, "end": False}
 

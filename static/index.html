@@ -9,8 +9,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>The Unheard</title>
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="stylesheet" href="/static/css/tokens.css?v=18" />
-  <link rel="stylesheet" href="/static/css/app.css?v=18" />
+  <link rel="stylesheet" href="/static/css/tokens.css?v=20" />
+  <link rel="stylesheet" href="/static/css/app.css?v=20" />
 </head>
 <body data-screen="s-welcome">
   <div class="ambient" aria-hidden="true"></div>
@@ -218,9 +218,10 @@
         <h1 id="thoughts-title">My thoughts</h1>
         <p class="lede">A quiet place for things you want to come back to.</p>
       </header>
+      <div class="thought-filters" id="thought-filters" role="group" aria-label="Filter thoughts by tag" hidden></div>
       <div class="thought-list" id="thoughts-list"></div>
       <div class="empty" id="thoughts-empty" hidden>
-        <p>No thoughts here yet.</p>
+        <p id="thoughts-empty-title">No thoughts here yet.</p>
         <p class="fine">When something is worth coming back to, leave it here. No need to explain it.</p>
       </div>
       <div class="stack-end">
@@ -378,6 +379,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/app.js?v=18"></script>
+  <script type="module" src="/static/js/app.js?v=20"></script>
 </body>
 </html>

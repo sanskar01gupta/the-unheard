@@ -1087,6 +1087,50 @@ h2 { font-size: var(--text-xl); }
 
 .thought-list, .history-list { display: flex; flex-direction: column; gap: 10px; }
 
+/* Note labels stay deliberately small: two on the card, the rest one tap away. */
+.thought-filters {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0 14px;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 26px), transparent 100%);
+}
+
+.thought-filters::-webkit-scrollbar { display: none; }
+.thought-filters[hidden] { display: none; }
+
+.thought-filter {
+  appearance: none;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+  background: rgba(21, 18, 42, 0.6);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 5px 9px;
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+.thought-filter span { font-size: 9.5px; color: var(--muted-2); }
+.thought-filter:hover { border-color: var(--line-strong); color: var(--text); }
+
+.thought-filter.is-on {
+  color: var(--accent-2);
+  border-color: rgba(var(--accent-rgb), 0.45);
+  background: rgba(var(--accent-rgb), 0.12);
+}
+
+.thought-filter.is-on span { color: var(--accent-2); }
+
 .h-item {
   appearance: none;
   width: 100%;
@@ -1120,7 +1164,38 @@ h2 { font-size: var(--text-xl); }
 }
 
 .thought p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--text); }
-.thought small { display: block; margin-top: 6px; font-size: var(--text-xs); color: var(--muted-2); }
+.thought small { display: block; font-size: var(--text-xs); color: var(--muted-2); }
+
+.thought-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.thought-tags { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+
+.thought-tag {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  background: rgba(var(--accent-rgb), 0.08);
+  color: var(--accent-2);
+  border-radius: 999px;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 9.5px;
+  line-height: 1.4;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.thought-tag:hover { border-color: rgba(var(--accent-rgb), 0.4); }
+.thought-tag[hidden] { display: none; }
+.thought-tag--more { background: transparent; color: var(--muted); }
 
 .thought-del {
   appearance: none;

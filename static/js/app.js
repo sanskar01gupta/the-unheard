@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=18";
-import * as api from "./api.js?v=18";
-import { localReply } from "./fallback.js?v=18";
+} from "./store.js?v=20";
+import * as api from "./api.js?v=20";
+import { localReply } from "./fallback.js?v=20";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=18";
+} from "./voice.js?v=20";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -29,6 +29,7 @@ const state = {
   profile: { ...saved.profile },
   sessions: Array.isArray(saved.sessions) ? saved.sessions : [],
   thoughts: Array.isArray(saved.thoughts) ? saved.thoughts : [],
+  thoughtFilter: "All",
   history: [],
   turn: 0,
   step: 1,
@@ -428,6 +429,31 @@ function formatDate(iso) {
 
 /* ---------------- thoughts ---------------- */
 
+// Lightweight, on-device labelling for notes. Only the three strongest tags are
+// kept on a card; every other category stays reachable from the filter row.
+const THOUGHT_TAGS = [
+  { tag: "Work", test: /\b(work|office|job|boss|manager|colleague|deadline|client|career|meeting|project|salary|promotion|appraisal|startup|business)\b/i },
+  { tag: "Family", test: /\b(family|mother|mom|father|dad|parents|brother|sister|in-laws)\b/i },
+  { tag: "Fatherhood", test: /\b(my kid|my son|my daughter|my child|parenting|as a father|being a dad)\b/i },
+  { tag: "Relationships", test: /\b(wife|husband|spouse|partner|marriage|girlfriend|boyfriend|relationship|divorce)\b/i },
+  { tag: "Money", test: /\b(money|loan|emi|debt|rent|financial|savings|expenses|broke|salary)\b/i },
+  { tag: "Health", test: /\b(health|sleep|insomnia|tired|exhausted|body|pain|sick|doctor|anxiety|anxious|stress|stressed|panic)\b/i },
+  { tag: "Self-worth", test: /\b(failure|worthless|not good enough|hate myself|burden|imposter|confidence|useless|loser)\b/i },
+  { tag: "Loneliness", test: /\b(alone|lonely|loneliness|nobody|no one|isolated|unseen|empty)\b/i },
+  { tag: "Anger", test: /\b(angry|anger|frustrated|irritated|rage|fight|snap|snapped|snapping)\b/i },
+  { tag: "Friendship", test: /\b(friend|friends|friendship|buddy|yaar|dost)\b/i },
+  { tag: "Studies", test: /\b(exam|exams|college|study|studies|marks|semester|course)\b/i },
+  { tag: "Gratitude", test: /\b(grateful|thankful|gratitude|happy|proud|glad|blessed)\b/i },
+  { tag: "Hope", test: /\b(hope|hopeful|better|healing|try again|forward|future)\b/i },
+  { tag: "Reflection", test: /\b(realise|realize|realised|realized|understand|learn|notice|thinking|thought|wonder)\b/i },
+  { tag: "Today", test: /\b(today|tonight|this morning|right now|lately)\b/i },
+];
+
+function thoughtTags(text) {
+  const matches = THOUGHT_TAGS.filter((rule) => rule.test.test(text)).map((rule) => rule.tag);
+  return Array.from(new Set(matches)).slice(0, 3);
+}
+
 function pushThought(text) {
   state.thoughts.unshift({ id: Date.now(), text, date: new Date().toISOString() });
   persistProfile();
@@ -435,21 +461,127 @@ function pushThought(text) {
   renderHome();
 }
 
+function renderThoughtFilters() {
+  const wrap = $("#thought-filters");
+  if (!wrap) return;
+
+  if (!state.thoughts.length) {
+    wrap.hidden = true;
+    wrap.innerHTML = "";
+    return;
+  }
+
+  const counts = new Map();
+  state.thoughts.forEach((thought) => {
+    thoughtTags(thought.text).forEach((tag) => {
+      counts.set(tag, (counts.get(tag) || 0) + 1);
+    });
+  });
+
+  if (state.thoughtFilter !== "All" && !counts.has(state.thoughtFilter)) {
+    state.thoughtFilter = "All";
+  }
+
+  wrap.hidden = false;
+  wrap.innerHTML = "";
+
+  const entries = [["All", state.thoughts.length], ...Array.from(counts.entries()).sort((a, b) => b[1] - a[1])];
+  entries.forEach(([tag, count]) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "thought-filter";
+    btn.classList.toggle("is-on", state.thoughtFilter === tag);
+    btn.setAttribute("aria-pressed", String(state.thoughtFilter === tag));
+    btn.append(document.createTextNode(tag));
+    const n = document.createElement("span");
+    n.textContent = count;
+    btn.appendChild(n);
+    btn.addEventListener("click", () => {
+      state.thoughtFilter = tag;
+      renderThoughts();
+    });
+    wrap.appendChild(btn);
+  });
+}
+
+function tagChip(tag) {
+  const chip = document.createElement("button");
+  chip.type = "button";
+  chip.className = "thought-tag";
+  chip.textContent = tag;
+  chip.title = `Show ${tag} notes`;
+  chip.addEventListener("click", () => {
+    state.thoughtFilter = tag;
+    renderThoughts();
+  });
+  return chip;
+}
+
 function renderThoughts() {
   const list = $("#thoughts-list");
   list.innerHTML = "";
-  $("#thoughts-empty").hidden = state.thoughts.length > 0;
+  renderThoughtFilters();
 
-  state.thoughts.forEach((thought) => {
+  const visible = state.thoughtFilter === "All"
+    ? state.thoughts
+    : state.thoughts.filter((thought) => thoughtTags(thought.text).includes(state.thoughtFilter));
+
+  $("#thoughts-empty").hidden = visible.length > 0;
+  const emptyTitle = $("#thoughts-empty-title");
+  if (emptyTitle) {
+    emptyTitle.textContent = state.thoughtFilter === "All"
+      ? "No thoughts here yet."
+      : `No notes tagged ${state.thoughtFilter} yet.`;
+  }
+
+  visible.forEach((thought) => {
     const row = document.createElement("div");
     row.className = "thought";
 
     const body = document.createElement("div");
     const p = document.createElement("p");
     p.textContent = thought.text;
+
+    const meta = document.createElement("div");
+    meta.className = "thought-meta";
     const small = document.createElement("small");
     small.textContent = shortDate(thought.date);
-    body.append(p, small);
+    meta.appendChild(small);
+
+    const tags = thoughtTags(thought.text);
+    if (tags.length) {
+      const tagWrap = document.createElement("div");
+      tagWrap.className = "thought-tags";
+
+      const shown = tags.slice(0, 2);
+      const extra = tags.slice(2);
+      shown.forEach((tag) => tagWrap.appendChild(tagChip(tag)));
+
+      if (extra.length) {
+        extra.forEach((tag) => {
+          const chip = tagChip(tag);
+          chip.hidden = true;
+          tagWrap.appendChild(chip);
+        });
+        const more = document.createElement("button");
+        more.type = "button";
+        more.className = "thought-tag thought-tag--more";
+        more.textContent = `+${extra.length}`;
+        more.setAttribute("aria-label", `Show ${extra.length} more tags`);
+        more.addEventListener("click", () => {
+          extra.forEach((tag) => {
+            const chip = tagWrap.querySelector(`.thought-tag[title="Show ${tag} notes"]`);
+            if (chip) chip.hidden = false;
+          });
+          more.remove();
+        });
+        tagWrap.appendChild(more);
+      }
+
+      meta.appendChild(tagWrap);
+    }
+
+    body.append(p, meta);
 
     const del = document.createElement("button");
     del.type = "button";
@@ -1019,7 +1151,7 @@ async function sendToAI(text) {
     // The API may be offline, blocked by preview protection, or slow. Keep the
     // conversation going with the local rules, especially the safety replies.
     console.warn("The Unheard: API unavailable, using the local reply.", error);
-    data = { reply: localReply(clean), mode: "local", end: false };
+    data = { reply: localReply(clean, state.turn), mode: "local", end: false };
   }
 
   state.turn += 1;
@@ -1435,7 +1567,7 @@ function init() {
   document.addEventListener("pointerdown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=18").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=20").catch(() => {});
   }
 
   if (state.lock.enabled) {
