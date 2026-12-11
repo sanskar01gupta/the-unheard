@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=21";
-import * as api from "./api.js?v=21";
-import { localReply } from "./fallback.js?v=21";
+} from "./store.js?v=22";
+import * as api from "./api.js?v=22";
+import { localReply } from "./fallback.js?v=22";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=21";
+} from "./voice.js?v=22";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -69,6 +69,10 @@ const TABS = {
 function show(screenId) {
   $$(".screen").forEach((el) => el.classList.toggle("is-active", el.id === screenId));
   document.body.dataset.screen = screenId;
+
+  // Every screen opens at its own beginning; never inherit the previous scroll.
+  const active = document.getElementById(screenId);
+  if (active) active.scrollTop = 0;
 
   const isTab = Object.values(TABS).includes(screenId);
   $("#nav").hidden = !isTab;
@@ -1593,7 +1597,7 @@ function init() {
   document.addEventListener("pointerdown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=21").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=22").catch(() => {});
   }
 
   if (state.lock.enabled) {
