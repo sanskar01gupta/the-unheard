@@ -1102,14 +1102,8 @@ h2 { font-size: var(--text-xl); }
 .screen--reflection::-webkit-scrollbar { display: none; }
 .screen--reflection .stack-end {
   margin-top: auto;
-  padding-top: 22px;
-  padding-bottom: 4px;
-  gap: 12px;
+  padding-top: 8px;
   flex: 0 0 auto;
-}
-
-.screen--reflection .stack-end .btn--primary {
-  box-shadow: 0 14px 30px -16px rgba(124, 99, 232, 0.52);
 }
 
 /* ---------------- tab screens ---------------- */
