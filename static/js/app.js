@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=20";
-import * as api from "./api.js?v=20";
-import { localReply } from "./fallback.js?v=20";
+} from "./store.js?v=21";
+import * as api from "./api.js?v=21";
+import { localReply } from "./fallback.js?v=21";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=20";
+} from "./voice.js?v=21";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -30,6 +30,7 @@ const state = {
   sessions: Array.isArray(saved.sessions) ? saved.sessions : [],
   thoughts: Array.isArray(saved.thoughts) ? saved.thoughts : [],
   thoughtFilter: "All",
+  filtersExpanded: false,
   history: [],
   turn: 0,
   step: 1,
@@ -486,7 +487,17 @@ function renderThoughtFilters() {
   wrap.innerHTML = "";
 
   const entries = [["All", state.thoughts.length], ...Array.from(counts.entries()).sort((a, b) => b[1] - a[1])];
-  entries.forEach(([tag, count]) => {
+  const limit = 6;
+  const needsToggle = entries.length > limit;
+  const selectedIndex = entries.findIndex(([tag]) => tag === state.thoughtFilter);
+
+  // Keep the active filter visible; otherwise the row stays short and calm.
+  if (needsToggle && !state.filtersExpanded && selectedIndex >= limit) {
+    state.filtersExpanded = true;
+  }
+  const shown = needsToggle && !state.filtersExpanded ? entries.slice(0, limit) : entries;
+
+  const addFilter = (tag, count) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "thought-filter";
@@ -501,7 +512,22 @@ function renderThoughtFilters() {
       renderThoughts();
     });
     wrap.appendChild(btn);
-  });
+  };
+
+  shown.forEach(([tag, count]) => addFilter(tag, count));
+
+  if (needsToggle) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "thought-filter thought-filter--more";
+    more.setAttribute("aria-expanded", String(state.filtersExpanded));
+    more.textContent = state.filtersExpanded ? "Less" : `+${entries.length - limit} more`;
+    more.addEventListener("click", () => {
+      state.filtersExpanded = !state.filtersExpanded;
+      renderThoughts();
+    });
+    wrap.appendChild(more);
+  }
 }
 
 function tagChip(tag) {
@@ -1567,7 +1593,7 @@ function init() {
   document.addEventListener("pointerdown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=20").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=21").catch(() => {});
   }
 
   if (state.lock.enabled) {

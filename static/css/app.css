@@ -67,7 +67,7 @@ body {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  padding-bottom: var(--space-4);
+  padding-bottom: calc(var(--space-4) + 12px);
 }
 
 .screen--tab::-webkit-scrollbar { display: none; }
@@ -1080,25 +1080,21 @@ h2 { font-size: var(--text-xl); }
 
 /* ---------------- tab screens ---------------- */
 
-.tab-head { padding: 8px 0 22px; }
+.tab-head { padding: 12px 0 20px; }
 
 .tab-head h1 { font-size: clamp(29px, 7.6vw, 33px); }
-.tab-head .lede { margin-top: 10px; }
+.tab-head .lede { margin-top: 12px; max-width: 34ch; }
 
-.thought-list, .history-list { display: flex; flex-direction: column; gap: 10px; }
+.thought-list, .history-list { display: flex; flex-direction: column; gap: 14px; }
 
 /* Note labels stay deliberately small: two on the card, the rest one tap away. */
 .thought-filters {
   display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  padding: 2px 0 14px;
-  scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 26px), transparent 100%);
-  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 26px), transparent 100%);
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 2px 0 18px;
 }
 
-.thought-filters::-webkit-scrollbar { display: none; }
 .thought-filters[hidden] { display: none; }
 
 .thought-filter {
@@ -1106,21 +1102,21 @@ h2 { font-size: var(--text-xl); }
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   border: 1px solid var(--line);
   background: rgba(21, 18, 42, 0.6);
   color: var(--muted);
   border-radius: 999px;
-  padding: 5px 9px;
+  padding: 6px 11px;
   font: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.3;
   letter-spacing: 0.02em;
   cursor: pointer;
   transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
 
-.thought-filter span { font-size: 9.5px; color: var(--muted-2); }
+.thought-filter span { font-size: 10px; color: var(--muted-2); }
 .thought-filter:hover { border-color: var(--line-strong); color: var(--text); }
 
 .thought-filter.is-on {
@@ -1130,6 +1126,10 @@ h2 { font-size: var(--text-xl); }
 }
 
 .thought-filter.is-on span { color: var(--accent-2); }
+.thought-filter--more { border-style: dashed; background: transparent; color: var(--muted-2); }
+
+#s-thoughts .stack-end { margin-top: 20px; padding-bottom: 4px; }
+#s-thoughts .stack-end .btn { box-shadow: 0 12px 28px -14px rgba(124, 99, 232, 0.48); }
 
 .h-item {
   appearance: none;
@@ -1155,26 +1155,32 @@ h2 { font-size: var(--text-xl); }
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 14px;
+  gap: 18px;
   background: linear-gradient(180deg, rgba(27, 23, 52, 0.78), rgba(20, 17, 38, 0.78));
   border: 1px solid var(--line);
   border-radius: var(--r-md);
-  padding: 15px 16px;
+  padding: 21px 20px 19px;
   box-shadow: var(--shadow-1);
 }
 
-.thought p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--text); }
+.thought p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.65;
+  letter-spacing: 0.002em;
+  color: var(--text);
+}
 .thought small { display: block; font-size: var(--text-xs); color: var(--muted-2); }
 
 .thought-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
+  gap: 8px;
+  margin-top: 12px;
 }
 
-.thought-tags { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.thought-tags { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 
 .thought-tag {
   appearance: none;
@@ -1184,10 +1190,10 @@ h2 { font-size: var(--text-xl); }
   background: rgba(var(--accent-rgb), 0.08);
   color: var(--accent-2);
   border-radius: 999px;
-  padding: 2px 6px;
+  padding: 3px 8px;
   font: inherit;
-  font-size: 9.5px;
-  line-height: 1.4;
+  font-size: 10px;
+  line-height: 1.45;
   letter-spacing: 0.03em;
   cursor: pointer;
   transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
