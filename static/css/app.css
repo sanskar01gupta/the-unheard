@@ -1296,6 +1296,23 @@ h2 { font-size: var(--text-xl); }
 #s-thoughts .stack-end { margin-top: 20px; padding-bottom: 4px; }
 #s-thoughts .stack-end .btn { box-shadow: 0 12px 28px -14px rgba(124, 99, 232, 0.48); }
 
+.h-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.h-row .h-item {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.h-del {
+  margin-top: 6px;
+  min-width: 32px;
+}
+
 .h-item {
   appearance: none;
   width: 100%;

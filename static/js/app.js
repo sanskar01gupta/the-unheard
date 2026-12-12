@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=33";
-import * as api from "./api.js?v=33";
-import { localRespond, localReflect, topicOf } from "./fallback.js?v=33";
+} from "./store.js?v=34";
+import * as api from "./api.js?v=34";
+import { localRespond, localReflect, topicOf } from "./fallback.js?v=34";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=33";
+} from "./voice.js?v=34";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -720,6 +720,9 @@ function renderHistory() {
   $("#history-empty").hidden = state.sessions.length > 0;
 
   state.sessions.forEach((session) => {
+    const row = document.createElement("div");
+    row.className = "h-row";
+
     const item = document.createElement("button");
     item.type = "button";
     item.className = "h-item";
@@ -735,8 +738,27 @@ function renderHistory() {
 
     item.append(title, when, preview);
     item.addEventListener("click", () => openSaved(session));
-    list.appendChild(item);
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "thought-del h-del";
+    del.setAttribute("aria-label", "Delete this saved conversation");
+    del.title = "Delete this conversation";
+    del.textContent = "✕";
+    del.addEventListener("click", () => deleteSession(session));
+
+    row.append(item, del);
+    list.appendChild(row);
   });
+}
+
+function deleteSession(session) {
+  const title = session.title || "this conversation";
+  if (!window.confirm(`Delete "${title}"? This cannot be undone.`)) return;
+  state.sessions = state.sessions.filter((item) => item !== session);
+  persistProfile();
+  renderHistory();
+  toast("Conversation deleted.");
 }
 
 function openSaved(session) {
@@ -2490,7 +2512,7 @@ function init() {
   document.addEventListener("keydown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=33").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=34").catch(() => {});
   }
 
   if (state.lock.enabled) {

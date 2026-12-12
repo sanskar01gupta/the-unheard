@@ -1,6 +1,6 @@
 /* The Unheard — minimal offline shell. Never caches API replies or private data. */
 
-const CACHE = "unheard-shell-v33";
+const CACHE = "unheard-shell-v34";
 const SHELL = [
   "/",
   "/manifest.webmanifest",
