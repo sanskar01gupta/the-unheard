@@ -133,6 +133,11 @@ async def reflect(payload: ReflectRequest) -> Dict[str, Any]:
     profile = payload.profile.dict() if payload.profile else {}
     history = [m.dict() for m in payload.history]
 
+    # Safety is rules-based: a model must never replace the helplines.
+    safety = engine.safety_reflection(history)
+    if safety:
+        return safety
+
     upgraded = await llm.reflect(history, profile)
     if upgraded:
         return upgraded

@@ -715,12 +715,58 @@ def _snippet(text: str, limit: int = 110) -> str:
     return cut + "..."
 
 
+def safety_reflection(history: Optional[List[Dict]] = None) -> Optional[Dict]:
+    """A closing note that keeps the helplines when safety came up.
+
+    Rules decide this, not a model, so the guidance can never be softened
+    or dropped from the end of a session.
+    """
+    messages = [
+        (m.get("content") or "").strip()
+        for m in (history or [])
+        if m.get("role") == "user" and (m.get("content") or "").strip()
+    ]
+    if not messages:
+        return None
+
+    low = " ".join(messages).lower()
+    crisis = any(re.search(p, low) for p in CRISIS_PATTERNS)
+    medical = any(re.search(p, low) for p in MEDICAL_PATTERNS)
+    if not crisis and not medical:
+        return None
+
+    if medical and not crisis:
+        return {
+            "title": "You reached out",
+            "lines": [
+                "You said something that matters, and you said it here.",
+                "This isn't something to sort out alone.",
+                "Tele-MANAS 14416 is free and open day and night. They can tell you what support is available.",
+            ],
+            "mode": "safety",
+        }
+
+    return {
+        "title": "You reached out",
+        "lines": [
+            "You said something that matters, and you said it here.",
+            "You don't have to sit with this alone. Someone you trust can hold part of it with you.",
+            "Tele-MANAS 14416 is open day and night. KIRAN 1800-599-0019. Call 112 if you are in danger right now.",
+        ],
+        "mode": "safety",
+    }
+
+
 def reflect(profile: Optional[Dict] = None, history: Optional[List[Dict]] = None) -> Dict:
     """Three honest lines. No fake insight, no diagnosis."""
     profile = profile or {}
     history = history or []
     user_msgs = [(m.get("content") or "").strip() for m in history if m.get("role") == "user"]
     user_msgs = [m for m in user_msgs if m]
+
+    safety = safety_reflection(history)
+    if safety:
+        return safety
 
     if not user_msgs:
         return {
@@ -753,7 +799,7 @@ def reflect(profile: Optional[Dict] = None, history: Optional[List[Dict]] = None
     lines = [
         f"You spoke about {phrase}.",
         f'The part that seemed heaviest: "{_snippet(longest)}"',
-        f"One thing still open: {_pick(REFLECT_QUESTIONS, seed)}.",
+        f"One thing still open: {_pick(REFLECT_QUESTIONS, seed)}. No need to solve it today.",
     ]
 
     return {"title": title, "lines": lines}

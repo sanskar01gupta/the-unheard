@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=27";
-import * as api from "./api.js?v=27";
-import { localReply, topicOf } from "./fallback.js?v=27";
+} from "./store.js?v=30";
+import * as api from "./api.js?v=30";
+import { localReply, topicOf } from "./fallback.js?v=30";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=27";
+} from "./voice.js?v=30";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -47,6 +47,7 @@ const state = {
   followupLevel: 0,
   followupShown: [],
   safetyHold: false,
+  safetySeen: false,
   listenHold: false,
   hasSpoken: false,
   draft: null,
@@ -344,9 +345,16 @@ document.addEventListener("visibilitychange", () => {
     hiddenAt = Date.now();
     return;
   }
-  if (state.lock.enabled && hiddenAt && Date.now() - hiddenAt > 60000 && !state.locked) {
+  const away = hiddenAt ? Date.now() - hiddenAt : 0;
+  if (state.lock.enabled && away > 60000 && !state.locked) {
     stopLiveWork();
     showLock();
+  }
+  // Returning is not a pause to nudge. Let the quiet time start again.
+  if (state.active && away > 30000) {
+    state.lastSpeech = Date.now();
+    state.hintLevel = 0;
+    $("#btn-end-gentle").hidden = true;
   }
   hiddenAt = 0;
 });
@@ -778,6 +786,9 @@ function startTimer() {
 
     if (!state.active) return;
 
+    // A backgrounded tab is not a silence to fill. Wait until they return.
+    if (document.hidden) return;
+
     // Never talk over the companion, and never nudge once they have begun.
     if (state.speaking) return;
 
@@ -802,10 +813,20 @@ function startTimer() {
       return;
     }
 
-    if (quiet > 24 && state.hintLevel < 2) {
+    // A long pause is a natural place to offer a soft exit. The conversation
+    // is never ended for them; the door is only shown.
+    if (quiet >= 90 && state.hintLevel < 3) {
+      state.hintLevel = 3;
+      $("#live-hint").textContent =
+        "Whenever you're ready, we can close gently.";
+      $("#btn-end-gentle").hidden = false;
+    } else if (quiet >= 45 && state.hintLevel < 2) {
       state.hintLevel = 2;
-      $("#live-hint").textContent = "No rush. End whenever you are ready.";
-    } else if (quiet > 10 && state.hintLevel < 1) {
+      $("#live-hint").textContent =
+        "We can stop here, or stay a little longer. Both are okay.";
+      // A long silence is not the moment to keep offering prompts.
+      hideNudges();
+    } else if (quiet >= 10 && state.hintLevel < 1) {
       state.hintLevel = 1;
       $("#live-hint").textContent = "Take your time. There's no rush.";
     }
@@ -1303,6 +1324,7 @@ function noteSpeech() {
   state.lastSpeech = Date.now();
   state.hasSpoken = true;
   state.followupLevel = 0;
+  $("#btn-end-gentle").hidden = true;
   hideNudges();
   // A long pause may have changed the hint. The moment they speak again,
   // return to the normal listening line.
@@ -1389,6 +1411,7 @@ async function sendToAI(text) {
   state.wantListen = false;
   state.followupLevel = 0;
   state.listenHold = LISTEN_ONLY_PATTERN.test(clean);
+  $("#btn-end-gentle").hidden = true;
   hideNudges();
   $("#live-interim").textContent = "";
   $("#btn-retry-voice").hidden = true;
@@ -1419,6 +1442,7 @@ async function sendToAI(text) {
   // Safety replies must not be followed by a cheerful "keep going" nudge.
   state.safetyHold =
     data.mode === "safety" || /14416|1800-599-0019/.test(data.reply || "");
+  if (state.safetyHold) state.safetySeen = true;
 
   state.turn += 1;
   addTurn("ai", data.reply);
@@ -1467,11 +1491,13 @@ function startConversation() {
   state.followupLevel = 0;
   state.followupShown = [];
   state.safetyHold = false;
+  state.safetySeen = false;
   state.listenHold = false;
   $("#live-thread").innerHTML = "";
   $("#live-interim").textContent = "";
   $("#text-fallback").hidden = speechSupported;
   $("#btn-retry-voice").hidden = true;
+  $("#btn-end-gentle").hidden = true;
   hideNudges();
 
   show("s-live");
@@ -1491,6 +1517,7 @@ async function endConversation() {
   stopSpeaking();
   stopWave();
   hideNudges();
+  $("#btn-end-gentle").hidden = true;
   clearInterval(state.timerId);
   setStatus("Reflecting…");
 
@@ -1498,14 +1525,24 @@ async function endConversation() {
   try {
     data = await api.reflect({ profile: state.profile, history: state.history });
   } catch {
-    data = {
-      title: "A conversation",
-      lines: [
-        "You showed up and said something out loud.",
-        "That counts, even if it felt small.",
-        "Nothing here was judged.",
-      ],
-    };
+    // Offline, a safety note must still carry the helplines. Rules, not a model.
+    data = state.safetySeen
+      ? {
+          title: "You reached out",
+          lines: [
+            "You said something that matters, and you said it here.",
+            "You don't have to sit with this alone.",
+            "Tele-MANAS 14416 is open day and night. Call 112 if you are in danger right now.",
+          ],
+        }
+      : {
+          title: "A conversation",
+          lines: [
+            "You showed up and said something out loud.",
+            "That counts, even if it felt small.",
+            "Nothing here was judged.",
+          ],
+        };
   }
 
   state.draft = data;
@@ -1516,13 +1553,39 @@ async function endConversation() {
 
 /* ---------------- reflection ---------------- */
 
+const DOOR_LINE =
+  "This is yours. If you save it, it will be here when you want to come back to it.";
+
+function doorLine() {
+  return state.safetySeen
+    ? "If you save this, it will be here when you need it."
+    : DOOR_LINE;
+}
+
+/** One honest line to close the session, matched to what they gave. */
+function closingLine() {
+  const said = state.history
+    .filter((message) => message.role === "user" && (message.content || "").trim())
+    .map((message) => message.content.trim());
+
+  if (!said.length) return "You opened the space. That's allowed.";
+  if (state.safetySeen) {
+    return "Before you go — keep 14416 saved. You don't have to hold this alone.";
+  }
+  const chars = said.reduce((total, text) => total + text.length, 0);
+  if (said.length === 1 && chars < 40) {
+    return "You came in and said something. That's enough for today.";
+  }
+  return "Thank you for saying it out loud. We can rest here.";
+}
+
 function renderReflection(data, readOnly) {
   $("#reflect-title").textContent = readOnly
     ? data.title || "A conversation"
     : "Thank you for sharing that with me.";
   $("#reflect-sub").textContent = readOnly
     ? formatDate(data.date || new Date().toISOString())
-    : "Sometimes saying something out loud is a good place to begin.";
+    : closingLine();
 
   const list = $("#reflect-lines");
   list.innerHTML = "";
@@ -1531,6 +1594,14 @@ function renderReflection(data, readOnly) {
     li.textContent = line;
     list.appendChild(li);
   });
+
+  // The door belongs to the moment of ending, not to a saved note.
+  if (!readOnly) {
+    const door = document.createElement("li");
+    door.className = "reflect-door";
+    door.textContent = doorLine();
+    list.appendChild(door);
+  }
 
   $("#btn-reflect-save").textContent = readOnly ? "Close" : "Save this reflection";
   $("#btn-reflect-later").hidden = readOnly;
@@ -1797,6 +1868,7 @@ function wire() {
 
   $("#btn-mute").addEventListener("click", toggleMute);
   $("#btn-end").addEventListener("click", endConversation);
+  $("#btn-end-gentle").addEventListener("click", endConversation);
   $("#btn-retry-voice").addEventListener("click", () => {
     $("#btn-retry-voice").hidden = true;
     beginListening();
@@ -1845,7 +1917,7 @@ function init() {
   document.addEventListener("keydown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=27").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=30").catch(() => {});
   }
 
   if (state.lock.enabled) {

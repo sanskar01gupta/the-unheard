@@ -945,6 +945,15 @@ h2 { font-size: var(--text-xl); }
 
 .nudges .chips { justify-content: center; }
 
+#btn-end-gentle {
+  min-height: 38px;
+  margin: -2px 0 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+#btn-end-gentle:hover { color: var(--text); }
+
 .nudges .chip {
   min-height: 38px;
   padding: 0 13px;
@@ -1109,6 +1118,16 @@ h2 { font-size: var(--text-xl); }
   box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.10), 0 0 10px rgba(var(--accent-rgb), 0.45);
   margin-bottom: 11px;
 }
+
+.reflect-card li.reflect-door {
+  padding: 15px 0 17px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.reflect-card li.reflect-door::before { display: none; }
 
 .screen--reflection {
   overflow-y: auto;

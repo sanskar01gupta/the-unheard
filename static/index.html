@@ -9,8 +9,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>The Unheard</title>
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="stylesheet" href="/static/css/tokens.css?v=27" />
-  <link rel="stylesheet" href="/static/css/app.css?v=27" />
+  <link rel="stylesheet" href="/static/css/tokens.css?v=30" />
+  <link rel="stylesheet" href="/static/css/app.css?v=30" />
 </head>
 <body data-screen="s-welcome">
   <div class="ambient" aria-hidden="true"></div>
@@ -162,6 +162,8 @@
         <p class="nudges-title" id="nudge-title">No rush. If it helps, pick a place to start.</p>
         <div class="chips chips--wrap" id="nudge-chips"></div>
       </div>
+
+      <button class="text-btn text-btn--center" id="btn-end-gentle" type="button" hidden>End here</button>
 
       <div class="live-controls">
         <button class="ctl ctl--ghost" id="btn-mute" aria-pressed="false" title="Mute the voice">
@@ -379,6 +381,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/app.js?v=27"></script>
+  <script type="module" src="/static/js/app.js?v=30"></script>
 </body>
 </html>
