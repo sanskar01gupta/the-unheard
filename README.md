@@ -20,9 +20,47 @@ what it heard, and helps the person articulate what they have not been able to s
    live as tertiary links at the bottom.
 4. **Conversation** — speak in English, Hindi or Hinglish. Live transcript, a short
    empathetic reply spoken back, and a gentle pause when you go quiet.
-5. **Reflection** — three honest lines about what was said, which you can keep or let go.
+5. **Reflection** — one to four grounded observations, which you can keep or let go.
 
-Kept reflections are stored locally in the browser. Nothing is uploaded.
+Kept reflections are stored locally in the browser. The transcript itself is not
+saved: it lives in memory for the session and is sent with each turn to the local
+API so the companion can follow the thread. The server does not store it.
+
+### Conversation lifecycle
+
+The lifecycle is deterministic and runs with no model:
+
+- **One subject** opens with an acknowledgement and exactly one question.
+- **Several subjects** are detected in the same message. A short, optional list lets
+  the person reorder or choose one. Nothing is forced, and free speech is never
+  interrupted by the list. The other subjects stay parked.
+- **Silence** gets space first (`Take your time. There's no rush.`), then a short
+  spoken nudge, then six broad starting points (personal life, work, health, family,
+  the future, something else), then three non-leading angles. `Leave it here` is
+  always the fourth choice and ends the session immediately.
+- **A chosen angle** uses up to seven gentle `why` questions. Stopping is possible
+  at every step, and a refusal or `I don't know` is never punished.
+- **Endings** cover an explicit request, natural completion, silence after speaking,
+  and unexplored subjects. Continuing is always allowed without restarting.
+- **State** — active subject, parked subjects, depth, drill step, emotion, clarification
+  need and close state — travels from the browser with every request. It is not stored
+  on the server.
+
+```
+IDLE -> READY -> LISTENING -> PROCESSING -> RESPONDING -> LISTENING
+                          \-> TOPIC_SELECTION -> LISTENING
+                          \-> SILENCE_NUDGE -> LISTENING / TOPIC_SELECTION
+                          \-> CLOSING -> REFLECTION -> COMPLETED
+                          \-> ERROR (recoverable: local rules take over)
+```
+
+Every network reply is tagged with a token, so a slower earlier request cannot land on
+top of a newer one. A new turn aborts the old request, and only one voice clip can play
+at a time.
+
+The optional DeepSeek upgrade can only rewrite an ordinary exploration reply. Topic
+maps, drills, endings, safety replies and reflections are owned by the rules, so a
+model can never override the structural flow or the helplines.
 
 ---
 
@@ -90,13 +128,16 @@ and works with no `.env` file present — that is a hard requirement, and it is 
 
 ### What happens with no key
 
-The deterministic engine in `backend/engine.py` answers instead: topic detection
-(work, relationships, family, money, loneliness, health, anger, self-worth), a
-reflection line, and at most one gentle question every other turn. The response
+The deterministic engine in `backend/engine.py` answers instead: multi-topic
+detection (work, relationships, fatherhood, family, friendship, money, studies,
+loneliness, health, anger, self-worth, the future), parked subjects, per-subject
+depth, the seven-question drill, endings and a grounded reflection. The response
 includes `"mode": "rules"` so the app never pretends an LLM ran when it did not.
 
-If a DeepSeek key *is* configured, `backend/llm.py` is tried first with a 4-second
-timeout. Any failure falls back silently to the rule engine.
+If a DeepSeek key *is* configured, `backend/llm.py` can upgrade a normal exploration
+reply with a 4-second timeout. Any failure falls back silently to the rule engine.
+Safety replies, topic inventories, drills, choices and endings are never sent to the
+model.
 
 ---
 
@@ -115,6 +156,7 @@ the-unheard/
 │   ├── js/          app.js (state), voice.js (speech), api.js, store.js
 │   ├── icons/       PWA icons (192 / 512)
 │   └── sw.js        offline shell (never caches conversations)
+├── tests/           keyless engine, API and offline-fallback tests
 ├── Dockerfile
 ├── docker-compose.yml
 └── .env.example
@@ -123,8 +165,8 @@ the-unheard/
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/health` | Status, version, whether the optional LLM and neural voice are active |
-| `POST /api/respond` | Next reply from the companion |
-| `POST /api/reflect` | Three-line reflection at the end of a session |
+| `POST /api/respond` | Next reply from the companion; accepts ephemeral conversation state and control actions |
+| `POST /api/reflect` | One to four grounded observations, or none when nothing was said |
 | `GET /api/tts` | Available neural voices for the profile label |
 | `POST /api/tts` | Renders one reply as `audio/mpeg` (never stored) |
 
@@ -136,8 +178,20 @@ stays on Edge. If both providers fail, the app falls back to the browser's own
 `SpeechSynthesis`, so a reply is never silently lost. A text input fallback appears
 automatically when speech recognition is unavailable or the microphone is blocked.
 
-**Storage:** `localStorage` on the device. No database, no server-side history, no
-stored audio. Reply text is sent to the voice provider only to render that one clip.
+**Storage:** the transcript lives in browser memory for the session. Saved reflections
+(and notes, history and an optional PIN) live in `localStorage` on the device. There
+is no database and no server-side conversation history. The server receives the
+current request, builds a reply and returns it; it keeps no copy. When neural voice is
+used, the reply text is sent to Edge or Deepgram only to render that one clip. No raw
+audio is recorded or stored by the app. The browser's own speech recognition may send
+audio to its speech service — that part belongs to the browser, not to The Unheard.
+
+**Tests:** the lifecycle, safety and API contracts run without a key or network:
+
+```bash
+python -m unittest discover -s tests -v
+node --experimental-default-type=module tests/test_fallback.mjs
+```
 
 ---
 
@@ -155,11 +209,18 @@ stored audio. Reply text is sent to the voice provider only to render that one c
 ## Privacy and safety
 
 - No account, no analytics, no server-side storage of conversations.
-- The microphone is only active while the conversation screen is open.
-- The app never claims to be therapy or a professional service.
+- The transcript is kept in memory during the session. Only reflections the person
+  chooses to keep are written to this browser's `localStorage`; they can be deleted
+  from the profile screen at any time.
+- The microphone is only active while the conversation screen is open. The app does
+  not record or retain raw audio. Browser speech recognition may send audio to the
+  browser vendor's speech service, which the app does not control.
+- The app never claims to be therapy or a professional service, and it does not
+  diagnose or give medical advice.
 - If a message suggests self-harm or immediate danger, the reply stops the normal flow
   and points to **Tele-MANAS 14416**, **KIRAN 1800-599-0019**, and **112** for
-  immediate danger.
+  immediate danger. Disclosures of violence or abuse get a non-blaming reply and the
+  same helplines, without asking for details.
 
 ---
 

@@ -922,6 +922,91 @@ h2 { font-size: var(--text-xl); }
   min-height: 18px;
 }
 
+.topic-map {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 13px 14px 12px;
+  border: 1px solid rgba(var(--accent-rgb), 0.24);
+  border-radius: var(--r-md);
+  background: linear-gradient(180deg, rgba(27, 23, 55, 0.92), rgba(12, 10, 26, 0.7));
+  animation: rise 0.3s var(--ease) both;
+}
+
+.topic-map[hidden] { display: none; }
+
+.topic-map-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  color: var(--text);
+}
+
+.topic-map-sub {
+  margin: 0 0 2px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted-2);
+}
+
+.topic-map-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.topic-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 5px 6px 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(var(--text-rgb), 0.025);
+}
+
+.topic-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topic-actions { display: flex; align-items: center; gap: 4px; }
+
+.topic-move,
+.topic-start {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  min-height: 28px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.topic-move { width: 26px; color: var(--muted-2); }
+.topic-move:disabled { opacity: 0.25; cursor: default; }
+
+.topic-start {
+  padding: 0 9px;
+  border-color: rgba(var(--accent-rgb), 0.26);
+  color: var(--accent-2);
+}
+
+.topic-move:hover,
+.topic-start:hover { color: var(--text); border-color: rgba(var(--accent-rgb), 0.45); }
+
+#btn-topic-free { min-height: 30px; font-size: 12px; color: var(--muted-2); }
+
 .nudges {
   display: grid;
   gap: 10px;
@@ -1128,6 +1213,16 @@ h2 { font-size: var(--text-xl); }
 }
 
 .reflect-card li.reflect-door::before { display: none; }
+
+.reflect-quiet {
+  margin: 0;
+  padding: 17px 0;
+  font-size: 14.5px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.reflect-quiet[hidden] { display: none; }
 
 .screen--reflection {
   overflow-y: auto;

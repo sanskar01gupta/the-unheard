@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=30";
-import * as api from "./api.js?v=30";
-import { localReply, topicOf } from "./fallback.js?v=30";
+} from "./store.js?v=31";
+import * as api from "./api.js?v=31";
+import { localRespond, localReflect, topicOf } from "./fallback.js?v=31";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=30";
+} from "./voice.js?v=31";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -57,6 +57,20 @@ const state = {
   lock: loadLock(),
   lockMode: "set",
   locked: false,
+  // Conversation lifecycle. The server is stateless; this state travels with
+  // each request and is never written to storage.
+  phase: "idle",
+  conversation: null,
+  caseChoices: [],
+  mapTopics: [],
+  mapMode: "inventory",
+  topicLabels: {},
+  responding: false,
+  replyToken: 0,
+  silenceStage: 0,
+  lastSentText: "",
+  lastSentAt: 0,
+  requestController: null,
 };
 
 // A companion voice, not a stranger's default. Male unless they choose otherwise.
@@ -68,6 +82,26 @@ const TABS = {
   history: "s-history",
   profile: "s-profile",
 };
+
+const PHASES = {
+  IDLE: "idle",
+  READY: "ready",
+  LISTENING: "listening",
+  PROCESSING: "processing",
+  RESPONDING: "responding",
+  TOPIC_SELECTION: "topic_selection",
+  EXPLORATION: "exploration",
+  SILENCE_NUDGE: "silence_nudge",
+  CLOSING: "closing",
+  REFLECTION: "reflection",
+  COMPLETED: "completed",
+  ERROR: "error",
+};
+
+function setPhase(phase) {
+  state.phase = phase;
+  document.body.dataset.phase = phase;
+}
 
 /* ---------------- shell ---------------- */
 
@@ -172,6 +206,13 @@ function speakLang() {
   return lang;
 }
 
+/** If a reply is written in Devanagari, speak Hindi even if the profile says
+ * English. Language can change mid-conversation; the voice should follow. */
+function langForText(text) {
+  if (/[\u0900-\u097F]/.test(text || "")) return "hi-IN";
+  return speakLang();
+}
+
 function voiceGender() {
   return state.profile.voice === "female" ? "female" : "male";
 }
@@ -235,11 +276,19 @@ function stopLiveWork() {
   state.active = false;
   state.wantListen = false;
   state.speaking = false;
+  state.responding = false;
+  state.replyToken += 1;
+  if (state.requestController) {
+    try { state.requestController.abort(); } catch { /* ignore */ }
+    state.requestController = null;
+  }
   if (state.recognizer) state.recognizer.abort();
   stopSpeaking();
   stopWave();
   hideNudges();
+  hideTopicMap();
   clearInterval(state.timerId);
+  setPhase(PHASES.IDLE);
 }
 
 function showLock() {
@@ -731,7 +780,7 @@ function addTurn(role, text) {
       $("#live-hint").textContent = "Tap the mic to interrupt.";
       let spoke = false;
       try {
-        spoke = await speak(text, { lang: speakLang(), gender: voiceGender() });
+        spoke = await speak(text, { lang: langForText(text), gender: voiceGender() });
       } finally {
         state.speaking = false;
       }
@@ -769,11 +818,223 @@ function addTurn(role, text) {
   return turn;
 }
 
+/* ----- topic map (review, order, choose) ----- */
+
+function topicLabelFor(key) {
+  if (state.topicLabels[key]) return state.topicLabels[key];
+  const found = state.mapTopics.find((item) => item.key === key);
+  return found ? found.label : key;
+}
+
+function hideTopicMap() {
+  const panel = $("#topic-map");
+  if (!panel) return;
+  panel.hidden = true;
+  $("#topic-map-list").innerHTML = "";
+  state.mapTopics = [];
+}
+
+/** A quiet way back to subjects that were mentioned but parked. */
+function updateParkedButton() {
+  const button = $("#btn-parked");
+  if (!button) return;
+  const pending = state.conversation && Array.isArray(state.conversation.pending_topics)
+    ? state.conversation.pending_topics.filter((key) => key && key !== "general")
+    : [];
+  button.hidden =
+    pending.length === 0 ||
+    state.phase === PHASES.TOPIC_SELECTION ||
+    !$("#topic-map").hidden;
+}
+
+function openParkedTopics() {
+  const pending = state.conversation && Array.isArray(state.conversation.pending_topics)
+    ? state.conversation.pending_topics
+    : [];
+  const rows = pending
+    .filter((key) => key && key !== "general")
+    .map((key) => ({ key, label: topicLabelFor(key) }));
+  if (!rows.length) return;
+  renderTopicMap(rows, "parked");
+}
+
+function renderTopicMap(topics, mode = "inventory") {
+  const panel = $("#topic-map");
+  const list = $("#topic-map-list");
+  if (!panel || !list) return;
+
+  const seen = new Set();
+  const rows = [];
+  (topics || []).forEach((item) => {
+    const key = item && item.key;
+    if (!key || key === "general" || seen.has(key)) return;
+    seen.add(key);
+    rows.push({ key, label: item.label || topicLabelFor(key) });
+  });
+  if (!rows.length || (rows.length < 2 && mode !== "parked")) {
+    hideTopicMap();
+    return;
+  }
+
+  state.mapMode = mode;
+  state.mapTopics = rows;
+  $(".topic-map-title").textContent =
+    mode === "parked" ? "Still here" : "A few things on your mind";
+  $(".topic-map-sub").textContent = mode === "parked"
+    ? "You mentioned these earlier. We can go to one, or stay where we are."
+    : "Put them in the order you want. We don't have to open them all.";
+  list.innerHTML = "";
+  rows.forEach((row, index) => {
+    const li = document.createElement("li");
+    li.className = "topic-row";
+
+    const name = document.createElement("span");
+    name.className = "topic-name";
+    name.textContent = row.label;
+
+    const actions = document.createElement("div");
+    actions.className = "topic-actions";
+
+    const up = document.createElement("button");
+    up.type = "button";
+    up.className = "topic-move";
+    up.textContent = "↑";
+    up.setAttribute("aria-label", `Move ${row.label} up`);
+    up.disabled = index === 0;
+    up.addEventListener("click", () => moveTopic(index, -1));
+
+    const down = document.createElement("button");
+    down.type = "button";
+    down.className = "topic-move";
+    down.textContent = "↓";
+    down.setAttribute("aria-label", `Move ${row.label} down`);
+    down.disabled = index === rows.length - 1;
+    down.addEventListener("click", () => moveTopic(index, 1));
+
+    const start = document.createElement("button");
+    start.type = "button";
+    start.className = "topic-start";
+    start.textContent = "Start here";
+    start.addEventListener("click", () => chooseTopic(row.key));
+
+    actions.append(up, down, start);
+    li.append(name, actions);
+    list.appendChild(li);
+  });
+
+  panel.hidden = false;
+  $("#live-hint").textContent = mode === "parked"
+    ? "We can go back to one of these, or stay where we are."
+    : "These are yours to order. Or just keep speaking.";
+  const freeButton = $("#btn-topic-free");
+  freeButton.hidden = false;
+  freeButton.textContent = mode === "parked"
+    ? "Stay where we are"
+    : "I'd rather keep talking freely";
+  setPhase(PHASES.TOPIC_SELECTION);
+  updateParkedButton();
+}
+
+function moveTopic(index, delta) {
+  const next = index + delta;
+  if (next < 0 || next >= state.mapTopics.length) return;
+  const copy = state.mapTopics.slice();
+  const [item] = copy.splice(index, 1);
+  copy.splice(next, 0, item);
+  renderTopicMap(copy, state.mapMode || "inventory");
+}
+
+async function chooseTopic(key) {
+  if (!key) return;
+  hideTopicMap();
+  state.hasSpoken = true;
+  state.lastSentText = "";
+  await sendToAI("", {
+    control: {
+      type: "select_topic",
+      topic: key,
+      order: state.mapTopics.map((item) => item.key),
+    },
+    silentUser: true,
+    expectedTopic: key,
+  });
+}
+
+function keepTalkingFreely() {
+  hideTopicMap();
+  state.hasSpoken = true;
+  state.lastSentText = "";
+  sendToAI("", { control: { type: "free" }, silentUser: true });
+}
+
+/* ----- three angles, then a seven-question drill ----- */
+
+function casesFor(topic) {
+  const fromServer = Array.isArray(state.caseChoices) ? state.caseChoices : [];
+  if (fromServer.length) return fromServer;
+  const fallback = {
+    work: [
+      { id: "people", label: "The people at work" },
+      { id: "pressure", label: "The pressure itself" },
+      { id: "cost", label: "What it costs outside work" },
+    ],
+    family: [
+      { id: "home", label: "What happens at home" },
+      { id: "role", label: "The role you carry" },
+      { id: "words", label: "What you can't say to them" },
+    ],
+    health: [
+      { id: "body", label: "What your body is doing" },
+      { id: "rest", label: "What rest would take" },
+      { id: "ignored", label: "What you've been ignoring" },
+    ],
+    general: [
+      { id: "happened", label: "Something that happened" },
+      { id: "replay", label: "Something you keep replaying" },
+      { id: "unsaid", label: "Something you haven't said yet" },
+    ],
+  };
+  return fallback[topic] || fallback.general;
+}
+
+function showCaseChoices(topic) {
+  const cases = casesFor(topic);
+  if (!cases.length) return;
+  const options = cases.map((item) => ({
+    label: item.label,
+    onClick: () => startDrill(topic, item),
+  }));
+  options.push({ label: "Leave it here", onClick: leaveConversation, quiet: true });
+  showNudges(
+    "If it helps, we can follow one of these — or leave it here.",
+    options
+  );
+}
+
+async function startDrill(topic, item) {
+  hideNudges();
+  state.hasSpoken = true;
+  state.silenceStage = 0;
+  state.lastSentText = "";
+  await sendToAI("", {
+    control: { type: "drill", topic: topic || "general", case: item && item.id },
+    silentUser: true,
+  });
+}
+
+function leaveConversation() {
+  // The fourth choice is an exit, never another question.
+  hideNudges();
+  hideTopicMap();
+  endConversation();
+}
+
 function startTimer() {
   state.liveSince = Date.now();
   state.lastSpeech = Date.now();
   state.hintLevel = 0;
   state.startNudge = 0;
+  state.silenceStage = 0;
   state.followupLevel = 0;
   state.safetyHold = false;
   state.listenHold = false;
@@ -789,26 +1050,53 @@ function startTimer() {
     // A backgrounded tab is not a silence to fill. Wait until they return.
     if (document.hidden) return;
 
-    // Never talk over the companion, and never nudge once they have begun.
-    if (state.speaking) return;
+    // Never talk over the companion, never nudge while it is thinking, and
+    // never offer more choices once the session is closing.
+    if (state.speaking || state.responding) return;
+    if (state.phase === PHASES.CLOSING || state.phase === PHASES.REFLECTION) return;
 
     const quiet = Math.floor((Date.now() - state.lastSpeech) / 1000);
     const atStart = !state.hasSpoken && !state.history.some((m) => m.role === "user");
 
     if (atStart) {
-      // Stage 1: space, no direction. Stage 2: offer places to start without
-      // pushing one. Stage 3: lead gently with their own chosen subjects.
-      if (quiet >= 40 && state.startNudge < 3) {
-        state.startNudge = 3;
-        $("#live-hint").textContent = "Whenever you're ready. We can start with one of these.";
-        showNudges(leadQuestion());
-      } else if (quiet >= 22 && state.startNudge < 2) {
-        state.startNudge = 2;
+      // Silence is not failure. First space, then a spoken nudge, then broad
+      // doors, then three concrete angles and an exit. Never a loop.
+      if (quiet >= 55 && state.silenceStage < 4) {
+        state.silenceStage = 4;
+        setPhase(PHASES.SILENCE_NUDGE);
+        $("#live-hint").textContent = "We can follow one of these, or leave it here.";
+        const topic = (state.conversation && state.conversation.active_topic) || "general";
+        showCaseChoices(topic);
+      } else if (quiet >= 34 && state.silenceStage < 3) {
+        state.silenceStage = 3;
+        setPhase(PHASES.SILENCE_NUDGE);
         $("#live-hint").textContent = "No rush. Or pick a place to start.";
-        showNudges("If it helps, here are a few places to start. Or just speak.");
-      } else if (quiet >= 10 && state.startNudge < 1) {
-        state.startNudge = 1;
-        $("#live-hint").textContent = "Take your time. I'm here whenever you're ready.";
+        showStartCategories();
+      } else if (quiet >= 20 && state.silenceStage < 2) {
+        state.silenceStage = 2;
+        setPhase(PHASES.SILENCE_NUDGE);
+        $("#live-hint").textContent = "Sometimes it's difficult to know where to begin. That's okay.";
+        spokenSilenceNudge("Sometimes it's difficult to know where to begin. That's okay.");
+      } else if (quiet >= 8 && state.silenceStage < 1) {
+        state.silenceStage = 1;
+        setPhase(PHASES.SILENCE_NUDGE);
+        $("#live-hint").textContent = "Take your time. There's no rush.";
+      }
+      return;
+    }
+
+    // During a drill, silence is part of thinking. Keep the question count,
+    // and only much later show the quiet exit. Never show topic lists here.
+    if (state.conversation && state.conversation.drill) {
+      const count = Math.max(1, Math.min(7, Number(state.conversation.why_count) || 1));
+      if (quiet >= 12 && state.hintLevel < 1) {
+        state.hintLevel = 1;
+        $("#live-hint").textContent = `Question ${count} of 7. Take your time.`;
+      }
+      if (quiet >= 90 && state.hintLevel < 3) {
+        state.hintLevel = 3;
+        $("#live-hint").textContent = "We can stop here whenever you're ready.";
+        $("#btn-end-gentle").hidden = false;
       }
       return;
     }
@@ -819,35 +1107,81 @@ function startTimer() {
       state.hintLevel = 3;
       $("#live-hint").textContent =
         "Whenever you're ready, we can close gently.";
+      hideNudges();
       $("#btn-end-gentle").hidden = false;
     } else if (quiet >= 45 && state.hintLevel < 2) {
       state.hintLevel = 2;
       $("#live-hint").textContent =
         "We can stop here, or stay a little longer. Both are okay.";
-      // A long silence is not the moment to keep offering prompts.
-      hideNudges();
-    } else if (quiet >= 10 && state.hintLevel < 1) {
+    } else if (quiet >= 12 && state.hintLevel < 1) {
       state.hintLevel = 1;
       $("#live-hint").textContent = "Take your time. There's no rush.";
     }
 
-    // After they have spoken, a pause is a natural place for one gentle
-    // follow-up. The question and the optional replies come from local rules,
-    // not a model call, so this costs nothing and works offline.
+    // After they have spoken, a pause is a natural place for one gentle set of
+    // options. Three angles plus an exit, all local rules, no model call.
     if (
-      quiet >= 16 &&
+      quiet >= 20 &&
       state.followupLevel < 1 &&
       !state.safetyHold &&
-      !state.listenHold
+      !state.listenHold &&
+      !(state.conversation && state.conversation.drill)
     ) {
-      const next = followupSet();
-      if (next) {
-        state.followupLevel = 1;
-        $("#live-hint").textContent = "If it helps, here are a few ways to keep going.";
-        showNudges(next.question, next.chips, true);
-      }
+      state.followupLevel = 1;
+      setPhase(PHASES.SILENCE_NUDGE);
+      $("#live-hint").textContent = "If it helps, we can follow one of these — or leave it here.";
+      const topic = (state.conversation && state.conversation.active_topic) || "general";
+      showCaseChoices(topic);
     }
   }, 1000);
+}
+
+const SILENCE_CATEGORIES = [
+  { label: "Personal life", topic: "marriage" },
+  { label: "Work", topic: "work" },
+  { label: "Health", topic: "health" },
+  { label: "Family", topic: "family" },
+  { label: "The future", topic: "future" },
+  { label: "Something else", topic: "general" },
+];
+
+function showStartCategories() {
+  const options = SILENCE_CATEGORIES.map((category) => ({
+    label: category.label,
+    onClick: () => chooseCategory(category),
+  }));
+  showNudges("If it helps, pick a place to start. Or just speak.", options);
+}
+
+async function chooseCategory(category) {
+  hideNudges();
+  state.hasSpoken = true;
+  state.lastSentText = "";
+  state.silenceStage = 0;
+  await sendToAI("", {
+    control: { type: "starter", topic: category.topic },
+    silentUser: true,
+  });
+}
+
+let silenceNudgeBusy = false;
+
+async function spokenSilenceNudge(text) {
+  if (!state.active || state.speaking || state.muted || silenceNudgeBusy) return;
+  silenceNudgeBusy = true;
+  const resumeAt = state.lastSpeech;
+  state.speaking = true;
+  setStatus("Here with you");
+  if (state.recognizer) state.recognizer.abort();
+  stopWave();
+  try {
+    await speak(text, { lang: langForText(text), gender: voiceGender() });
+  } finally {
+    state.speaking = false;
+    state.lastSpeech = resumeAt;
+    silenceNudgeBusy = false;
+    if (state.active) beginListening();
+  }
 }
 
 function openingLine() {
@@ -1164,15 +1498,26 @@ function showNudges(title, chips = null, dismissible = false) {
   $("#nudge-title").textContent = title;
   list.innerHTML = "";
 
-  (chips && chips.length ? chips : startStarters()).forEach((text) => {
+  const source = chips && chips.length
+    ? chips
+    : startStarters().map((text) => ({ label: text }));
+
+  source.forEach((item) => {
+    const option = typeof item === "string" ? { label: item } : item;
+    if (!option || !option.label) return;
+
     const chip = document.createElement("button");
     chip.type = "button";
-    chip.className = "chip";
-    chip.textContent = text;
+    chip.className = option.quiet ? "chip chip--quiet" : "chip";
+    chip.textContent = option.label;
     chip.addEventListener("click", () => {
       hideNudges();
+      if (typeof option.onClick === "function") {
+        option.onClick();
+        return;
+      }
       state.hasSpoken = true;
-      sendToAI(text);
+      sendToAI(option.label);
     });
     list.appendChild(chip);
   });
@@ -1342,10 +1687,18 @@ function noteSpeech() {
  * recogniser itself asks for permission; its errors are handled below.
  */
 function beginListening() {
+  // A topic list or a silence nudge is an invitation, not an interruption.
+  // Keep its hint and phase while the microphone is reopened underneath it.
+  const keepPanel =
+    state.phase === PHASES.TOPIC_SELECTION ||
+    state.phase === PHASES.SILENCE_NUDGE;
   setStatus("I'm listening…");
-  $("#live-hint").textContent = "Speak naturally. English, Hindi or Hinglish.";
+  if (!keepPanel) {
+    $("#live-hint").textContent = "Speak naturally. English, Hindi or Hinglish.";
+  }
   state.lastSpeech = Date.now();
   state.hintLevel = 0;
+  if (state.active && !keepPanel) setPhase(PHASES.LISTENING);
 
   if (!window.isSecureContext) {
     voiceUnavailable("Voice needs HTTPS. Open the app over https://, or type instead.");
@@ -1404,79 +1757,215 @@ function beginListening() {
   startWave();
 }
 
-async function sendToAI(text) {
+async function sendToAI(text, options = {}) {
+  const control = options.control || null;
   const clean = (text || "").trim();
-  if (!clean) return;
+  if (!clean && !control) return;
+  if (state.responding) return;
 
+  if (!control) {
+    const now = Date.now();
+    const normalised = clean.toLowerCase();
+    if (normalised === state.lastSentText && now - state.lastSentAt < 1800) return;
+    state.lastSentText = normalised;
+    state.lastSentAt = now;
+  }
+
+  const token = (state.replyToken += 1);
+  state.responding = true;
+  setPhase(PHASES.PROCESSING);
   state.wantListen = false;
   state.followupLevel = 0;
-  state.listenHold = LISTEN_ONLY_PATTERN.test(clean);
+  state.silenceStage = 0;
+  if (clean) state.listenHold = LISTEN_ONLY_PATTERN.test(clean);
   $("#btn-end-gentle").hidden = true;
   hideNudges();
+  hideTopicMap();
   $("#live-interim").textContent = "";
   $("#btn-retry-voice").hidden = true;
+  if (state.speaking) {
+    stopSpeaking();
+    state.speaking = false;
+  }
   if (state.recognizer) state.recognizer.abort();
 
-  addTurn("user", clean);
-  state.history.push({ role: "user", content: clean });
+  if (!control) {
+    addTurn("user", clean);
+    state.history.push({ role: "user", content: clean });
+  }
 
   setStatus("Thinking…");
   $("#orb").classList.remove("is-live");
   stopWave();
+
+  const historyForRequest = control ? state.history : state.history.slice(0, -1);
+  const controller = new AbortController();
+  state.requestController = controller;
 
   let data;
   try {
     data = await api.respond({
       text: clean,
       profile: state.profile,
-      history: state.history.slice(0, -1),
+      history: historyForRequest,
       turn: state.turn,
+      conversation: state.conversation,
+      control,
+      signal: controller.signal,
     });
   } catch (error) {
+    if (token !== state.replyToken) return;
     // The API may be offline, blocked by preview protection, or slow. Keep the
     // conversation going with the local rules, especially the safety replies.
     console.warn("The Unheard: API unavailable, using the local reply.", error);
-    data = { reply: localReply(clean, state.turn), mode: "local", end: false };
+    data = localRespond(clean || "quiet", {
+      turn: state.turn,
+      conversation: state.conversation,
+      control,
+    });
+  } finally {
+    if (state.requestController === controller) state.requestController = null;
   }
+
+  // A newer message or a closed session has superseded this reply.
+  if (token !== state.replyToken || !state.active) return;
+
+  state.conversation = data.conversation || state.conversation;
+  if (data.topic_labels) state.topicLabels = { ...state.topicLabels, ...data.topic_labels };
+  state.caseChoices = Array.isArray(data.cases) ? data.cases : [];
+  state.turn += 1;
 
   // Safety replies must not be followed by a cheerful "keep going" nudge.
   state.safetyHold =
     data.mode === "safety" || /14416|1800-599-0019/.test(data.reply || "");
   if (state.safetyHold) state.safetySeen = true;
 
-  state.turn += 1;
   addTurn("ai", data.reply);
   state.history.push({ role: "assistant", content: data.reply });
 
+  if (data.action === "inventory") {
+    const pending = Array.isArray(data.pending_topics) ? data.pending_topics : [];
+    const topics = Array.isArray(data.topics) && data.topics.length
+      ? data.topics
+      : pending.map((key) => ({ key, label: topicLabelFor(key) }));
+    const rows = [];
+    const seen = new Set();
+    topics.forEach((item) => {
+      if (item && item.key && item.key !== "general" && !seen.has(item.key)) {
+        seen.add(item.key);
+        rows.push({ key: item.key, label: item.label || topicLabelFor(item.key) });
+      }
+    });
+    pending.forEach((key) => {
+      if (key && key !== "general" && !seen.has(key)) {
+        seen.add(key);
+        rows.push({ key, label: topicLabelFor(key) });
+      }
+    });
+    if (rows.length >= 2) {
+      setPhase(PHASES.TOPIC_SELECTION);
+      renderTopicMap(rows);
+    }
+  } else if (data.action === "cases") {
+    const topic = (state.conversation && state.conversation.active_topic) || "general";
+    showCaseChoices(topic);
+  } else if (data.action === "offer_close") {
+    const pending = Array.isArray(data.pending_topics) ? data.pending_topics : [];
+    if (pending.length) {
+      const options = pending.map((key) => ({
+        label: topicLabelFor(key),
+        onClick: () => chooseTopic(key),
+      }));
+      options.push({ label: "Stay here", onClick: hideNudges });
+      options.push({ label: "Stop here", onClick: leaveConversation, quiet: true });
+      showNudges("We can change direction, stay, or stop. All are okay.", options);
+    } else {
+      $("#btn-end-gentle").hidden = false;
+    }
+    setPhase(PHASES.EXPLORATION);
+  } else if (data.action !== "close") {
+    hideTopicMap();
+    setPhase(data.phase || PHASES.EXPLORATION);
+  }
+
+  updateParkedButton();
+
+  // The fourth choice stays available for the whole drill: leave at any time.
+  const drillExit = $("#btn-end-gentle");
+  if (state.conversation && state.conversation.drill) {
+    drillExit.textContent = "Leave it here";
+    drillExit.hidden = false;
+  } else {
+    drillExit.textContent = "End here";
+    const closeOffered = Boolean(
+      state.conversation && state.conversation.close_offered
+    ) || data.action === "offer_close";
+    drillExit.hidden = !(closeOffered || state.hintLevel >= 3);
+  }
+
   if (data.end) {
-    endConversation();
+    state.responding = false;
+    setPhase(PHASES.CLOSING);
+    // Let the goodbye appear before the reflection rather than vanishing.
+    setTimeout(() => {
+      if (state.active) endConversation();
+    }, 850);
     return;
+  }
+
+  if (state.conversation && state.conversation.drill) {
+    const count = Math.max(1, Math.min(7, Number(state.conversation.why_count) || 1));
+    $("#live-hint").textContent = `Question ${count} of 7. Take your time.`;
   }
 
   if (!state.muted) {
     state.speaking = true;
+    setPhase(PHASES.RESPONDING);
     setStatus("Speaking…");
-    $("#live-hint").textContent = "Tap the mic to interrupt.";
+    if (!(state.conversation && state.conversation.drill)) {
+      $("#live-hint").textContent = "Tap the mic to interrupt.";
+    }
     let spoke = false;
     try {
-      spoke = await speak(data.reply, { lang: speakLang(), gender: voiceGender() });
+      spoke = await speak(data.reply, { lang: langForText(data.reply), gender: voiceGender() });
     } finally {
       state.speaking = false;
       // The pause that invites a follow-up starts when I stop talking.
       state.lastSpeech = Date.now();
     }
+    if (token !== state.replyToken || !state.active) return;
     if (!spoke && state.active) {
       // Mobile browsers sometimes drop speech that follows an async request.
       // The per-message Replay button always runs inside a real gesture.
       setStatus("Here for you");
       $("#live-hint").textContent = "Tap Replay on my reply to hear it, or tap the mic to speak.";
       toast("I couldn't play the voice. Tap Replay, or check your volume and silent mode.", 5200);
-    } else {
+    } else if (!(state.conversation && state.conversation.drill)) {
       $("#live-hint").textContent = "Speak naturally. English, Hindi or Hinglish.";
     }
+  } else {
+    state.lastSpeech = Date.now();
   }
 
-  if (state.active) beginListening();
+  state.responding = false;
+  if (state.active) {
+    setPhase(
+      state.conversation && state.conversation.phase
+        ? state.conversation.phase
+        : PHASES.EXPLORATION
+    );
+    beginListening();
+    // Reopening the microphone must not erase the guidance for a drill or an
+    // open topic list. The microphone is underneath the invitation, not over it.
+    if (state.conversation && state.conversation.drill) {
+      const count = Math.max(1, Math.min(7, Number(state.conversation.why_count) || 1));
+      $("#live-hint").textContent = `Question ${count} of 7. Take your time.`;
+    } else if ($("#topic-map") && !$("#topic-map").hidden) {
+      $("#live-hint").textContent = state.mapMode === "parked"
+        ? "We can go back to one of these, or stay where we are."
+        : "These are yours to order. Or just keep speaking.";
+    }
+  }
 }
 
 function startConversation() {
@@ -1493,11 +1982,29 @@ function startConversation() {
   state.safetyHold = false;
   state.safetySeen = false;
   state.listenHold = false;
+  state.phase = PHASES.READY;
+  state.conversation = null;
+  state.caseChoices = [];
+  state.mapTopics = [];
+  state.mapMode = "inventory";
+  state.topicLabels = {};
+  state.responding = false;
+  state.replyToken += 1;
+  state.silenceStage = 0;
+  state.lastSentText = "";
+  state.lastSentAt = 0;
+  if (state.requestController) {
+    try { state.requestController.abort(); } catch { /* ignore */ }
+    state.requestController = null;
+  }
+  setPhase(PHASES.READY);
   $("#live-thread").innerHTML = "";
   $("#live-interim").textContent = "";
   $("#text-fallback").hidden = speechSupported;
   $("#btn-retry-voice").hidden = true;
   $("#btn-end-gentle").hidden = true;
+  $("#btn-end-gentle").textContent = "End here";
+  $("#btn-parked").hidden = true;
   hideNudges();
 
   show("s-live");
@@ -1510,20 +2017,35 @@ function startConversation() {
 async function endConversation() {
   if (!state.active) return;
 
+  const token = (state.replyToken += 1);
   state.active = false;
   state.wantListen = false;
   state.speaking = false;
+  state.responding = false;
+  if (state.requestController) {
+    try { state.requestController.abort(); } catch { /* ignore */ }
+    state.requestController = null;
+  }
   if (state.recognizer) state.recognizer.abort();
   stopSpeaking();
   stopWave();
   hideNudges();
+  hideTopicMap();
   $("#btn-end-gentle").hidden = true;
+  $("#btn-parked").hidden = true;
   clearInterval(state.timerId);
+  setPhase(PHASES.REFLECTION);
   setStatus("Reflecting…");
+
+  const payload = {
+    profile: state.profile,
+    history: state.history,
+    conversation: state.conversation,
+  };
 
   let data;
   try {
-    data = await api.reflect({ profile: state.profile, history: state.history });
+    data = await api.reflect(payload);
   } catch {
     // Offline, a safety note must still carry the helplines. Rules, not a model.
     data = state.safetySeen
@@ -1532,22 +2054,22 @@ async function endConversation() {
           lines: [
             "You said something that matters, and you said it here.",
             "You don't have to sit with this alone.",
-            "Tele-MANAS 14416 is open day and night. Call 112 if you are in danger right now.",
+            "Tele-MANAS 14416 and KIRAN 1800-599-0019 are open day and night. Call 112 if you are in danger right now.",
           ],
+          mode: "safety",
         }
-      : {
-          title: "A conversation",
-          lines: [
-            "You showed up and said something out loud.",
-            "That counts, even if it felt small.",
-            "Nothing here was judged.",
-          ],
-        };
+      : localReflect(state.history, state.conversation);
+  }
+
+  if (token !== state.replyToken) return;
+  if (!data || (!Array.isArray(data.lines) && !data.quiet)) {
+    data = localReflect(state.history, state.conversation);
   }
 
   state.draft = data;
   state.readingSaved = false;
   renderReflection(data, false);
+  setPhase(PHASES.COMPLETED);
   show("s-reflection");
 }
 
@@ -1580,23 +2102,39 @@ function closingLine() {
 }
 
 function renderReflection(data, readOnly) {
+  const lines = Array.isArray(data.lines) ? data.lines.filter(Boolean) : [];
+  const quiet = Boolean(data.quiet) || lines.length === 0;
+
   $("#reflect-title").textContent = readOnly
     ? data.title || "A conversation"
-    : "Thank you for sharing that with me.";
+    : quiet
+      ? "Thank you for being here."
+      : "Thank you for sharing that with me.";
   $("#reflect-sub").textContent = readOnly
     ? formatDate(data.date || new Date().toISOString())
     : closingLine();
 
   const list = $("#reflect-lines");
+  const quietNote = $("#reflect-quiet");
+
   list.innerHTML = "";
-  (data.lines || []).forEach((line) => {
+  lines.forEach((line) => {
     const li = document.createElement("li");
     li.textContent = line;
     list.appendChild(li);
   });
 
+  // A session with nothing said gets no manufactured insight. Just an honest
+  // note and the same choice to keep or leave it.
+  if (quietNote) quietNote.hidden = !quiet || readOnly;
+  if (quiet && !readOnly) {
+    $("#reflect-sub").textContent = state.safetySeen
+      ? closingLine()
+      : "Nothing was expected of you today.";
+  }
+
   // The door belongs to the moment of ending, not to a saved note.
-  if (!readOnly) {
+  if (!readOnly && !quiet) {
     const door = document.createElement("li");
     door.className = "reflect-door";
     door.textContent = doorLine();
@@ -1604,8 +2142,10 @@ function renderReflection(data, readOnly) {
   }
 
   $("#btn-reflect-save").textContent = readOnly ? "Close" : "Save this reflection";
-  $("#btn-reflect-later").hidden = readOnly;
+  $("#btn-reflect-save").hidden = quiet && !readOnly;
+  $("#btn-reflect-later").hidden = readOnly || quiet;
   $("#btn-reflect-discard").hidden = readOnly;
+  $("#btn-reflect-discard").textContent = quiet && !readOnly ? "Leave it here" : "Let it go";
 }
 
 function persistSession() {
@@ -1647,10 +2187,19 @@ function onReflectDiscard() {
 function goHome() {
   state.active = false;
   state.wantListen = false;
+  state.responding = false;
+  state.replyToken += 1;
+  if (state.requestController) {
+    try { state.requestController.abort(); } catch { /* ignore */ }
+    state.requestController = null;
+  }
   if (state.recognizer) state.recognizer.abort();
   stopSpeaking();
   stopWave();
+  hideNudges();
+  hideTopicMap();
   clearInterval(state.timerId);
+  setPhase(PHASES.IDLE);
   setTab("home");
 }
 
@@ -1859,6 +2408,7 @@ function wire() {
       hideNudges();
       $("#btn-live-mic").classList.add("is-paused");
       setStatus("Paused");
+      setPhase(PHASES.READY);
       $("#live-hint").textContent = "Paused. Tap the mic when you are ready.";
     } else {
       state.startNudge = 0;
@@ -1869,6 +2419,17 @@ function wire() {
   $("#btn-mute").addEventListener("click", toggleMute);
   $("#btn-end").addEventListener("click", endConversation);
   $("#btn-end-gentle").addEventListener("click", endConversation);
+  $("#btn-parked").addEventListener("click", openParkedTopics);
+  $("#btn-topic-free").addEventListener("click", () => {
+    if (state.mapMode === "parked") {
+      hideTopicMap();
+      setPhase(PHASES.LISTENING);
+      $("#live-hint").textContent = "Speak naturally. English, Hindi or Hinglish.";
+      updateParkedButton();
+      return;
+    }
+    keepTalkingFreely();
+  });
   $("#btn-retry-voice").addEventListener("click", () => {
     $("#btn-retry-voice").hidden = true;
     beginListening();
@@ -1917,7 +2478,7 @@ function init() {
   document.addEventListener("keydown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=30").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=31").catch(() => {});
   }
 
   if (state.lock.enabled) {

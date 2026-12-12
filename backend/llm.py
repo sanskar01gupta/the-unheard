@@ -17,6 +17,9 @@ Your job is to follow their thread, not to lead it. They choose the subject and 
 
 Rules, without exception:
 - If the person greets you (hello/hi/how are you), greet them back naturally and warmly, then invite them to share what's on their mind. Do not give a generic reflection.
+- If they name several subjects at once, reflect the distinct subjects briefly and ask which one feels loudest. Never choose one for them.
+- Once they choose a subject, stay there. Keep the other subjects parked without pressure. If they change direction, follow them and keep the earlier thread available.
+- Ask exactly one question per reply. Never stack two questions.
 - Reply in 1 to 2 sentences. Never more than 35 words.
 - Answer like a warm friend, not a form or a chatbot: plain spoken language, contractions, no clinical wording, no quoted echo of their sentence.
 - For their first real message, acknowledge what it seems to cost them, then leave one easy door open. Do not interrogate or stack questions.
@@ -38,16 +41,18 @@ Rules, without exception:
 REFLECT_SYSTEM_PROMPT = """You write the end-of-session note for The Unheard, a private listening companion.
 
 Return ONLY a JSON object with this exact shape:
-{"title": "short title, max 5 words", "lines": ["line one", "line two", "line three"]}
+{"title": "short title, max 5 words", "lines": ["line one", "line two"]}
 
 Rules:
-- The three lines must read like a private journal entry written to the person, never like an AI report.
-- Line 1: name what they spoke about in plain, human words.
-- Line 2: quote or closely paraphrase the sentence that seemed heaviest, under 100 characters.
-- Line 3: leave one gentle thought or question open. Do not answer it, advise or diagnose.
+- Return between one and four lines. Never manufacture extra lines to reach a maximum.
+- The lines must read like a private journal entry written to the person, never like an AI report.
+- Name only what they actually said: subjects, a moment, or one clear emotional undertone.
+- Quote or closely paraphrase at most one sentence that seemed heaviest, under 100 characters.
+- Leave at most one gentle thought or question open. Do not answer it, advise or diagnose.
+- If some subjects were mentioned but not explored, you may say they are still there, without pressure.
 - Each line is one or two short sentences. Warm, plain, restrained. No motivational language.
 - Match their language: English, Hindi or Hinglish, whichever they used most.
-- If there is nothing substantial, keep it honest and short. Never invent a detail.
+- If there is nothing substantial, return fewer lines. Never invent a detail.
 - Never mention therapy, mental illness, labels, steps or "as an AI"."""
 
 
@@ -58,7 +63,12 @@ def enabled() -> bool:
     )
 
 
-def _build_messages(text: str, history: List[Dict], profile: Dict) -> List[Dict]:
+def _build_messages(
+    text: str,
+    history: List[Dict],
+    profile: Dict,
+    conversation: Optional[Dict] = None,
+) -> List[Dict]:
     messages: List[Dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
 
     context_bits = []
@@ -79,6 +89,28 @@ def _build_messages(text: str, history: List[Dict], profile: Dict) -> List[Dict]
             "content": "Background the user shared (use only if relevant): " + "; ".join(context_bits),
         })
 
+    if isinstance(conversation, dict):
+        active = str(conversation.get("active_topic") or "").strip()
+        pending = [
+            str(item).strip()
+            for item in (conversation.get("pending_topics") or [])
+            if str(item).strip()
+        ]
+        if active or pending:
+            note = []
+            if active:
+                note.append(f"subject currently open: {active}")
+            if pending:
+                note.append("parked subjects: " + ", ".join(pending))
+            messages.append({
+                "role": "system",
+                "content": (
+                    "Conversation state (do not mention this as a list): "
+                    + "; ".join(note)
+                    + ". Stay with the open subject. Do not resolve or merge parked subjects."
+                ),
+            })
+
     for msg in history[-8:]:
         role = msg.get("role")
         content = (msg.get("content") or "").strip()
@@ -89,7 +121,23 @@ def _build_messages(text: str, history: List[Dict], profile: Dict) -> List[Dict]
     return messages
 
 
-async def reply(text: str, history: List[Dict], profile: Dict) -> Optional[str]:
+def _usable_reply(content: str) -> bool:
+    clean = (content or "").strip()
+    if not clean:
+        return False
+    if len(clean.split()) > 45:
+        return False
+    if clean.count("?") > 1:
+        return False
+    return True
+
+
+async def reply(
+    text: str,
+    history: List[Dict],
+    profile: Dict,
+    conversation: Optional[Dict] = None,
+) -> Optional[str]:
     """Return an LLM reply, or None. Never raises, never blocks the demo."""
     if not enabled():
         return None
@@ -99,7 +147,7 @@ async def reply(text: str, history: List[Dict], profile: Dict) -> Optional[str]:
 
     payload = {
         "model": model,
-        "messages": _build_messages(text, history, profile),
+        "messages": _build_messages(text, history, profile, conversation),
         "temperature": 0.7,
         "max_tokens": 90,
     }
@@ -117,7 +165,7 @@ async def reply(text: str, history: List[Dict], profile: Dict) -> Optional[str]:
             content = (
                 data.get("choices", [{}])[0].get("message", {}).get("content") or ""
             ).strip()
-            if not content:
+            if not _usable_reply(content):
                 return None
             return content
     except Exception:
@@ -133,7 +181,11 @@ def _clean_json(text: str) -> str:
     return value
 
 
-async def reflect(history: List[Dict], profile: Dict) -> Optional[Dict]:
+async def reflect(
+    history: List[Dict],
+    profile: Dict,
+    conversation: Optional[Dict] = None,
+) -> Optional[Dict]:
     """Return a journal-style reflection, or None. Never raises."""
     if not enabled():
         return None
@@ -154,6 +206,20 @@ async def reflect(history: List[Dict], profile: Dict) -> Optional[Dict]:
             "role": "system",
             "content": f"The person's name is {profile['name']}. Use it only if it feels natural.",
         })
+    if isinstance(conversation, dict):
+        pending = [
+            str(item).strip()
+            for item in (conversation.get("pending_topics") or [])
+            if str(item).strip()
+        ]
+        if pending:
+            messages.append({
+                "role": "system",
+                "content": (
+                    "Subjects mentioned but not explored: " + ", ".join(pending)
+                    + ". They may be named once, without pressure."
+                ),
+            })
     messages.extend(user_history)
 
     payload = {
@@ -183,7 +249,7 @@ async def reflect(history: List[Dict], profile: Dict) -> Optional[Dict]:
             if not isinstance(lines, list):
                 return None
             clean_lines = [str(line).strip() for line in lines if str(line).strip()]
-            if not title or len(clean_lines) != 3:
+            if not title or not 1 <= len(clean_lines) <= 4:
                 return None
             if any(len(line) > 300 for line in clean_lines):
                 return None

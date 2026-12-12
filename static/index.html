@@ -9,8 +9,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>The Unheard</title>
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="stylesheet" href="/static/css/tokens.css?v=30" />
-  <link rel="stylesheet" href="/static/css/app.css?v=30" />
+  <link rel="stylesheet" href="/static/css/tokens.css?v=31" />
+  <link rel="stylesheet" href="/static/css/app.css?v=31" />
 </head>
 <body data-screen="s-welcome">
   <div class="ambient" aria-hidden="true"></div>
@@ -156,6 +156,14 @@
 
       <div class="live-thread" id="live-thread" aria-live="polite"></div>
       <p class="live-interim" id="live-interim"></p>
+
+      <div class="topic-map" id="topic-map" hidden>
+        <p class="topic-map-title">A few things on your mind</p>
+        <p class="topic-map-sub">Put them in the order you want. We don&rsquo;t have to open them all.</p>
+        <ol class="topic-map-list" id="topic-map-list"></ol>
+        <button class="text-btn text-btn--center" id="btn-topic-free" type="button">I&rsquo;d rather keep talking freely</button>
+      </div>
+
       <p class="hint" id="live-hint">Speak naturally. English, Hindi or Hinglish.</p>
 
       <div class="nudges" id="live-nudges" hidden>
@@ -163,6 +171,7 @@
         <div class="chips chips--wrap" id="nudge-chips"></div>
       </div>
 
+      <button class="text-btn text-btn--center" id="btn-parked" type="button" hidden>Other things on your mind</button>
       <button class="text-btn text-btn--center" id="btn-end-gentle" type="button" hidden>End here</button>
 
       <div class="live-controls">
@@ -205,6 +214,7 @@
 
       <div class="reflect-card">
         <ul id="reflect-lines"></ul>
+        <p class="reflect-quiet" id="reflect-quiet" hidden>You didn&rsquo;t have to say anything today. The space will be here.</p>
       </div>
 
       <div class="stack-end">
@@ -381,6 +391,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/app.js?v=30"></script>
+  <script type="module" src="/static/js/app.js?v=31"></script>
 </body>
 </html>

@@ -11,13 +11,17 @@ from __future__ import annotations
 
 import re
 import zlib
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 CRISIS_PATTERNS = [
     r"\bkill myself\b", r"\bkilling myself\b", r"\bsuicide\b", r"\bsuicidal\b",
     r"\bend my life\b", r"\bend it all\b", r"\bwant to die\b", r"\bwanna die\b",
     r"\bno reason to live\b", r"\bbetter off dead\b", r"\bhang myself\b",
     r"\bcut myself\b", r"\bself harm\b", r"\bharm myself\b",
+    r"\bkhudkhushi\b", r"\batmahatya\b", r"\bkhud ko (?:maar|nuksan)\b",
+    r"\bmarna chaht[ai]\b", r"\bmar jana chaht[ai]\b",
+    r"\bjeena nahi chaht[ai]\b", r"\bkhatam kar(?:na|na chaht[ai])?\b",
+    r"\bjaan dena\b", r"\bjaan de (?:dunga|dungi)\b",
 ]
 
 # Medical/clinical-illness signals: the app is not a medical space.
@@ -33,6 +37,26 @@ MEDICAL_PATTERNS = [
     r"\bmedical help\b", r"\bmedical illness\b",
 ]
 
+# Disclosures of violence or abuse. The reply stays warm and non-clinical, does
+# not ask for detail, and points to real human support. It is never sent to a
+# model and never suggests the person caused it.
+SENSITIVE_PATTERNS = [
+    r"\b(?:he|she|they|someone|my \w+) (?:hits|hit|beats|beat|hurts|hurt) me\b",
+    r"\b(?:physically|sexually|emotionally) (?:abused|abuse|assaulted|assault)\b",
+    r"\bdomestic (?:violence|abuse)\b", r"\bsexual assault\b", r"\braped?\b",
+    r"\bmolest(?:ed|ation|ing)?\b", r"\bharass(?:ed|ment|ing)\b",
+    r"\b(?:marital|date) rape\b", r"\bstoned? me\b",
+    r"\bmaar peet\b", r"\bmaar(?:ta|ti) hai\b", r"\bgaali(?:yan)? deta\b",
+    r"\bchhedkhani\b", r"\bgalat kaam\b",
+]
+
+SENSITIVE_REPLY = (
+    "I'm glad you trusted me with this. What happened is not your fault, and you "
+    "don't have to share details you don't want to. Please tell someone you trust, "
+    "or call Tele-MANAS on 14416 (free, 24x7, Government of India) or KIRAN on "
+    "1800-599-0019. If you are in immediate danger, call 112. I'm still here with you."
+)
+
 CRISIS_REPLY = (
     "I'm really glad you told me this. You deserve real human support right now. "
     "Please reach out to Tele-MANAS at 14416 (free, 24x7, Government of India), "
@@ -43,8 +67,8 @@ CRISIS_REPLY = (
 
 MEDICAL_REPLY = (
     "I'm here to listen, but this sounds like something a medical professional should hear. "
-    "Please call Tele-MANAS on 14416 (free, 24x7, Government of India) for the right support. "
-    "I'm still here if you want to keep talking."
+    "Please call Tele-MANAS on 14416 (free, 24x7, Government of India) or KIRAN on "
+    "1800-599-0019 for the right support. I'm still here if you want to keep talking."
 )
 
 # Ordered: the first match wins, so specific topics come before general ones.
@@ -52,48 +76,58 @@ TOPICS: List[Tuple[str, str, List[str]]] = [
     ("selfworth", "how you see yourself", [
         "useless", "failure", "not good enough", "worthless", "hate myself",
         "loser", "burden", "disappointment", "fraud", "imposter",
+        "nalayak", "bekaar", "khud se nafrat", "kisi kaam ka nahi",
     ]),
     ("marriage", "your relationship", [
         "wife", "marriage", "married", "spouse", "partner", "divorce",
         "girlfriend", "relationship", "she doesn't", "she does not",
+        "biwi", "patni", "rishta", "shaadi", "breakup", "relationship",
     ]),
     ("fatherhood", "being a father", [
         "my kid", "my son", "my daughter", "my child", "my children",
         "parenting", "as a father", "being a dad",
+        "bachcha", "bachche", "beta", "beti", "papa ban",
     ]),
     ("work", "work", [
         "office", "job", "boss", "manager", "colleague", "deadline", "client", "promotion", "salary",
         "work", "career", "meeting", "layoff", "startup", "business", "team", "workplace",
         "company", "project", "target", "appraisal",
+        "naukri", "kaam", "daftar", "sahab", "promotion",
     ]),
     ("money", "money", [
         "money", "loan", "emi", "debt", "rent", "financial", "savings",
-        "expenses", "broke",
+        "expenses", "broke", "paisa", "udhar", "karza", "kharcha",
     ]),
     ("family", "family", [
         "family", "mother", "mom", "father", "dad", "parents", "brother",
-        "sister", "in-laws", "home",
+        "sister", "in-laws", "home", "parivar", "maa", "bhai", "behen", "ghar",
     ]),
     ("friendship", "your friendships", [
-        "friend", "friends", "friendship", "buddy", "yaar", "dost",
+        "friend", "friends", "friendship", "buddy", "yaar", "dost", "dosti",
     ]),
     ("study", "studies", [
         "exam", "exams", "college", "study", "studies", "school", "marks",
-        "result", "semester", "course",
+        "result", "semester", "course", "padhai", "pariksha",
     ]),
     ("loneliness", "feeling alone", [
         "alone", "lonely", "loneliness", "nobody", "no one", "isolated",
-        "empty", "no friends", "unseen",
+        "empty", "no friends", "unseen", "akela", "akele", "tanhai",
     ]),
     ("health", "your health", [
         "health", "sleep", "insomnia", "tired", "tiredness", "exhausted",
         "exhaustion", "rest", "rested", "burnout", "burnt out", "drained",
         "panic", "anxiety", "anxious", "stress", "stressed", "body", "pain",
-        "bp", "blood pressure", "chest",
+        "bp", "blood pressure", "chest", "sehat", "tabiyat", "neend",
+        "thakan", "tension", "chinta",
     ]),
     ("anger", "anger", [
         "angry", "anger", "frustrated", "irritated", "rage", "fight",
-        "shouting", "snapped",
+        "shouting", "snapped", "gussa", "krodh",
+    ]),
+    ("future", "the future", [
+        "future", "what's next", "whats next", "aage", "kal kya", "settle",
+        "abroad", "uncertain", "not sure where life", "life ahead",
+        "log kya kahenge", "plan",
     ]),
 ]
 
@@ -155,6 +189,11 @@ REFLECTIONS: Dict[str, List[str]] = {
         "Anger usually shows up where something else didn't get said.",
         "It sounds like you've been swallowing a lot, and it has to go somewhere.",
         "You're not a bad person for feeling that.",
+    ],
+    "future": [
+        "Not knowing what comes next can make today feel unsteady.",
+        "It sounds like you're carrying the question of what happens after this.",
+        "That kind of uncertainty takes up more room than people realise.",
     ],
     "general": [
         "That sounds like a lot to carry quietly.",
@@ -426,7 +465,172 @@ TOPIC_MOMENT_QUESTIONS: Dict[str, List[str]] = {
         "What's been hardest about being a father lately?",
         "What do you wish you had more room for?",
     ],
+    "future": [
+        "What part of the future feels most uncertain right now?",
+        "What do you keep imagining might happen next?",
+        "What would feeling settled look like for you?",
+    ],
 }
+
+# Broad starting points, used only after a silence. They are invitations, not
+# assumptions: the person still decides whether any of them fit.
+STARTER_TOPICS: List[Tuple[str, str, str]] = [
+    ("marriage", "Personal life", "What's been happening in your personal life lately?"),
+    ("work", "Work", "What's been happening at work lately?"),
+    ("health", "Health", "How have you been feeling in your body lately?"),
+    ("family", "Family", "What's been happening at home lately?"),
+    ("future", "The future", "What's been on your mind about the future?"),
+    ("general", "Something else", "What's on your mind? Start anywhere."),
+]
+
+# Each topic gets three non-leading angles. The fourth choice is always
+# "Leave it here", handled by the UI, so a drill never traps the person.
+TOPIC_CASES: Dict[str, List[Tuple[str, str]]] = {
+    "work": [
+        ("people", "The people at work"),
+        ("pressure", "The pressure itself"),
+        ("cost", "What it costs outside work"),
+    ],
+    "marriage": [
+        ("distance", "The distance between you"),
+        ("words", "What hasn't been said"),
+        ("change", "What has changed"),
+    ],
+    "family": [
+        ("home", "What happens at home"),
+        ("role", "The role you carry"),
+        ("words", "What you can't say to them"),
+    ],
+    "friendship": [
+        ("moment", "What happened with them"),
+        ("distance", "The distance now"),
+        ("loss", "What you miss about it"),
+    ],
+    "money": [
+        ("numbers", "The numbers themselves"),
+        ("pressure", "The pressure to keep up"),
+        ("future", "What it means for later"),
+    ],
+    "health": [
+        ("body", "What your body is doing"),
+        ("rest", "What rest would take"),
+        ("ignored", "What you've been ignoring"),
+    ],
+    "study": [
+        ("pressure", "The pressure to do well"),
+        ("failure", "What happens if you don't"),
+        ("people", "What others expect"),
+    ],
+    "loneliness": [
+        ("evenings", "The quiet parts of the day"),
+        ("people", "Being around people"),
+        ("asking", "What asking for company would take"),
+    ],
+    "anger": [
+        ("moment", "The moment it came up"),
+        ("underneath", "What is underneath it"),
+        ("after", "What happens afterwards"),
+    ],
+    "selfworth": [
+        ("voice", "Whose voice that is"),
+        ("proof", "The proof you hold against yourself"),
+        ("cost", "What believing it costs you"),
+    ],
+    "fatherhood": [
+        ("moment", "A moment with your child"),
+        ("presence", "What being present would look like"),
+        ("carry", "What you don't want to pass on"),
+    ],
+    "future": [
+        ("next", "The next step"),
+        ("fear", "What you're afraid of"),
+        ("want", "What you actually want"),
+    ],
+    "general": [
+        ("happened", "Something that happened"),
+        ("replay", "Something you keep replaying"),
+        ("unsaid", "Something you haven't said yet"),
+    ],
+}
+
+WHY_QUESTIONS: List[str] = [
+    "Why does that matter to you?",
+    "And why does that matter?",
+    "What makes that important to you?",
+    "Why does it stay with you?",
+    "And why is that hard to let go of?",
+    "What would it mean if that stayed the same?",
+    "Why does that matter to you now?",
+]
+
+END_PATTERNS = [
+    r"\bi(?:'m| am) (?:done|finished)\b(?!\s+with)",
+    r"\bthat(?:'s| is) all\b(?!\s+(?:i|we|you)\s+(?:know|have|remember|can))",
+    r"\bthat(?:'s| is) all for (?:today|now)\b",
+    r"\bi (?:don't|do not) want to (?:talk|continue|keep talking)(?!\s+about)\b",
+    r"\bi (?:don't|do not) have anything else\b",
+    r"\bi have nothing (?:else|more) (?:to say|left)\b",
+    r"\b(?:let(?:'s| us)|i want to) (?:stop|end|finish)\b",
+    r"\b(?:stop|end) (?:here|now|this|the conversation)\b",
+    r"\bleave it here\b",
+    r"\b(?:bas|band) karo\b",
+    r"\bab bas\b",
+    r"\bmain (?:nahi|aur nahi) bolna\b",
+]
+
+EVASIVE_PATTERNS = [
+    r"^\s*(?:i\s+)?(?:don'?t|do not) know\s*[.!?]*$",
+    r"^\s*(?:i\s+)?(?:don'?t|do not) know (?:what|how) to (?:say|answer)\b",
+    r"^\s*(?:i'?m|i am)?\s*not sure\s*[.!?]*$",
+    r"^\s*(?:idk|dunno|no idea|pata nahi)\s*[.!?]*$",
+    r"^\s*(?:nothing|kuch nahi)\s*[.!?]*$",
+    r"^\s*i (?:can'?t|cannot) (?:explain|say)\b",
+    r"^\s*(?:skip|pass|next question)\s*[.!?]*$",
+]
+
+REFUSE_PATTERNS = [
+    r"\bi (?:don'?t|do not) want to (?:answer|talk about) (?:that|this|it)\b",
+    r"\bnot (?:that|this) (?:one|question)\b",
+    r"\bskip (?:that|this|it)\b",
+    r"\bi'?d rather not\b",
+]
+
+OVERWHELM_PATTERNS = [
+    r"don'?t know where to start", r"too much", r"everything at once",
+    r"overwhelmed", r"can'?t handle", r"can'?t cope", r"all at once",
+    r"confused", r"sab kuch", r"samajh nahi", r"kahan se",
+]
+
+EMOTION_PATTERNS: List[Tuple[str, List[str]]] = [
+    ("overwhelmed", [
+        r"too much", r"everything", r"can'?t handle", r"overwhelmed",
+        r"don'?t know where to start", r"sab kuch", r"kahan se",
+    ]),
+    ("anxious", [
+        r"worried", r"worry", r"scared", r"afraid", r"anxious", r"tension",
+        r"chinta", r"nervous", r"what if", r"kal kya",
+    ]),
+    ("angry", [
+        r"angry", r"frustrated", r"irritated", r"rage", r"gussa", r"unfair",
+    ]),
+    ("sad", [
+        r"sad", r"hurt", r"crying", r"cry", r"heavy", r"dukhi", r"low",
+    ]),
+    ("ashamed", [
+        r"ashamed", r"embarrass", r"failure", r"useless", r"not good enough",
+        r"sharam", r"nalayak",
+    ]),
+    ("lonely", [
+        r"alone", r"lonely", r"nobody", r"no one", r"akela", r"tanhai",
+    ]),
+    ("tired", [
+        r"tired", r"exhausted", r"drained", r"burnt out", r"burnout",
+        r"thakan", r"neend",
+    ]),
+    ("numb", [
+        r"numb", r"empty", r"nothing", r"don'?t feel", r"hollow",
+    ]),
+]
 
 
 def _pick(items: List[str], seed: int) -> str:
@@ -445,6 +649,11 @@ def is_crisis(text: str) -> bool:
 def is_medical(text: str) -> bool:
     low = text.lower()
     return any(re.search(p, low) for p in MEDICAL_PATTERNS)
+
+
+def is_sensitive(text: str) -> bool:
+    low = text.lower()
+    return any(re.search(p, low) for p in SENSITIVE_PATTERNS)
 
 
 def wants_listen_only(text: str) -> bool:
@@ -475,13 +684,150 @@ def is_filler(text: str) -> bool:
     return all(t in FILLER_WORDS for t in tokens)
 
 
-def detect_topic(text: str) -> str:
-    low = " " + text.lower() + " "
-    for key, _label, words in TOPICS:
+def _find_term(text: str, term: str) -> List[Tuple[int, int]]:
+    """Find a topic term without matching it inside an unrelated word."""
+    term = (term or "").lower().strip()
+    if not term:
+        return []
+    if " " in term or any(ord(ch) > 127 for ch in term):
+        hits: List[Tuple[int, int]] = []
+        start = 0
+        while True:
+            found = text.find(term, start)
+            if found < 0:
+                break
+            hits.append((found, found + len(term)))
+            start = found + len(term)
+        return hits
+
+    pattern = re.compile(
+        r"(?<![a-z0-9])" + re.escape(term) + r"(?:s|es|ed|ing)?(?![a-z0-9])"
+    )
+    return [(match.start(), match.end()) for match in pattern.finditer(text)]
+
+
+def _clause_around(text: str, position: int, limit: int = 70) -> str:
+    left = max(
+        text.rfind(".", 0, position),
+        text.rfind(",", 0, position),
+        text.rfind(";", 0, position),
+        text.rfind("—", 0, position),
+        text.rfind(" - ", 0, position),
+    )
+    right_candidates = [
+        index for index in (
+            text.find(".", position),
+            text.find(",", position),
+            text.find(";", position),
+            text.find("—", position),
+        ) if index >= 0
+    ]
+    right = min(right_candidates) if right_candidates else len(text)
+    return text[left + 1:right].strip(" .,;:—-")[:limit]
+
+
+def detect_topics(text: str, history: Optional[List[Dict]] = None) -> List[Dict]:
+    """Return the distinct subjects in one message, loudest first.
+
+    This is deliberately transparent: keyword groups give a label and a
+    position, and simple salience rules order the list. The person still picks
+    which one to open. Nothing is diagnosed and nothing is inferred from a
+    topic that was not said.
+    """
+    clean = re.sub(r"\s+", " ", text or "").strip()
+    if not clean:
+        return []
+
+    low = " " + clean.lower() + " "
+    first_positions: List[int] = []
+    found: List[Dict] = []
+
+    for key, label, words in TOPICS:
+        positions: List[int] = []
+        matched: List[str] = []
         for word in words:
-            if " " + word + " " in low or word in low:
-                return key
-    return "general"
+            for start, _end in _find_term(low, word):
+                positions.append(max(0, start - 1))
+                matched.append(word)
+        if not positions:
+            continue
+
+        positions = sorted(set(positions))
+        first = positions[0]
+        first_positions.append(first)
+        score = 1
+        score += min(len(positions) - 1, 3)
+        prefix = low[max(0, first - 24):first]
+        if re.search(r"\b(but|though|still|lekin|magar|par)\s*$", prefix):
+            score += 3
+        window = low[max(0, first - 40):first + 60]
+        if re.search(
+            r"\b(always|constantly|can'?t stop|cannot stop|scared|worried|"
+            r"bahut|hamesha|roz|tension|chinta)\b",
+            window,
+        ):
+            score += 2
+        if re.search(r"\b(my|mera|meri|mere)\s+(?:\w+\s+){0,2}$", prefix):
+            score += 2
+
+        found.append({
+            "key": key,
+            "label": label,
+            "score": score,
+            "position": first,
+            "evidence": _clause_around(clean, min(first, len(clean) - 1)),
+            "matched": matched[:4],
+        })
+
+    if not found:
+        return []
+
+    earliest = min(first_positions) if first_positions else 0
+    for item in found:
+        if item["position"] == earliest:
+            item["score"] += 1
+
+    found.sort(key=lambda item: (-item["score"], item["position"]))
+    return found[:4]
+
+
+def detect_topic(text: str) -> str:
+    items = detect_topics(text)
+    return items[0]["key"] if items else "general"
+
+
+def detect_emotion(text: str) -> str:
+    low = (text or "").lower()
+    best = ""
+    best_hits = 0
+    for name, patterns in EMOTION_PATTERNS:
+        hits = sum(1 for pattern in patterns if re.search(pattern, low))
+        if hits > best_hits:
+            best = name
+            best_hits = hits
+    return best
+
+
+def is_overwhelmed(text: str) -> bool:
+    low = (text or "").lower()
+    return any(re.search(pattern, low) for pattern in OVERWHELM_PATTERNS)
+
+
+def wants_end(text: str) -> bool:
+    low = re.sub(r"\s+", " ", (text or "").lower()).strip()
+    return any(re.search(pattern, low) for pattern in END_PATTERNS)
+
+
+def is_evasive(text: str) -> bool:
+    low = re.sub(r"\s+", " ", (text or "").lower()).strip()
+    if "where to start" in low or "kahan se" in low:
+        return False
+    return any(re.search(pattern, low) for pattern in EVASIVE_PATTERNS)
+
+
+def refuses_question(text: str) -> bool:
+    low = re.sub(r"\s+", " ", (text or "").lower()).strip()
+    return any(re.search(pattern, low) for pattern in REFUSE_PATTERNS)
 
 
 def topic_label(key: str) -> str:
@@ -626,85 +972,774 @@ def _depth_question(topic: str, depth: int, seed: int, previous: str) -> str:
     return pool[seed % len(pool)]
 
 
+TOPIC_OPEN_QUESTIONS: Dict[str, List[str]] = {
+    "work": [
+        "What's been happening at work lately?",
+        "What part of work is on your mind most right now?",
+    ],
+    "marriage": [
+        "What's been happening in your relationship lately?",
+        "What part of that relationship is on your mind?",
+    ],
+    "family": [
+        "What's been happening at home lately?",
+        "What part of family is on your mind most?",
+    ],
+    "friendship": [
+        "What's been happening with your friend lately?",
+        "What part of that friendship is on your mind?",
+    ],
+    "money": [
+        "What's been happening with money lately?",
+        "Which money worry keeps coming back?",
+    ],
+    "health": [
+        "How have you been feeling in your body lately?",
+        "What part of your health is on your mind?",
+    ],
+    "study": [
+        "What's been happening with your studies lately?",
+        "What part of the pressure is weighing on you?",
+    ],
+    "loneliness": [
+        "When has the loneliness been loudest lately?",
+        "What does an ordinary evening look like for you?",
+    ],
+    "anger": [
+        "What happened just before the anger came up?",
+        "Where does the anger usually land?",
+    ],
+    "selfworth": [
+        "What's been making you talk to yourself this way?",
+        "When did you begin believing that about yourself?",
+    ],
+    "fatherhood": [
+        "What's been hardest about being a father lately?",
+        "What moment with your child is staying with you?",
+    ],
+    "future": [
+        "What part of the future feels most uncertain right now?",
+        "What do you keep imagining might happen next?",
+    ],
+    "general": [
+        "What's been on your mind? Start anywhere.",
+        "Where would you like to begin?",
+    ],
+}
+
+
+def _blank_conversation() -> Dict:
+    return {
+        "phase": "ready",
+        "active_topic": "",
+        "pending_topics": [],
+        "explored_topics": [],
+        "depth": 0,
+        "why_count": 0,
+        "drill": False,
+        "drill_case": "",
+        "close_offered": False,
+        "emotion": "",
+        "clarify": False,
+        "followup": True,
+    }
+
+
+def _clean_topic(value: Any) -> str:
+    key = str(value or "").strip()
+    if not key:
+        return ""
+    if key in ("general",) or any(k == key for k, _label, _words in TOPICS):
+        return key
+    return ""
+
+
+def _normalise_conversation(
+    conversation: Optional[Dict],
+    history: Optional[List[Dict]],
+    turn: int,
+) -> Dict:
+    state = _blank_conversation()
+    supplied = isinstance(conversation, dict)
+
+    if supplied:
+        state["phase"] = str(conversation.get("phase") or "listening")
+        state["active_topic"] = _clean_topic(conversation.get("active_topic"))
+        pending = conversation.get("pending_topics")
+        if isinstance(pending, list):
+            state["pending_topics"] = [
+                key for key in (_clean_topic(item) for item in pending)
+                if key and key != "general" and key != state["active_topic"]
+            ][:6]
+        explored = conversation.get("explored_topics")
+        if isinstance(explored, list):
+            state["explored_topics"] = [
+                key for key in (_clean_topic(item) for item in explored)
+                if key and key != "general"
+            ][:8]
+        try:
+            state["depth"] = max(0, min(int(conversation.get("depth") or 0), 5))
+        except (TypeError, ValueError):
+            state["depth"] = 0
+        try:
+            state["why_count"] = max(0, min(int(conversation.get("why_count") or 0), 8))
+        except (TypeError, ValueError):
+            state["why_count"] = 0
+        state["drill"] = bool(conversation.get("drill"))
+        state["drill_case"] = str(conversation.get("drill_case") or "")
+        state["close_offered"] = bool(conversation.get("close_offered"))
+        state["emotion"] = str(conversation.get("emotion") or "")
+        state["clarify"] = bool(conversation.get("clarify"))
+        state["followup"] = bool(conversation.get("followup", True))
+        return state
+
+    # Older clients do not send state. Derive a safe one from the transcript.
+    for message in reversed(history or []):
+        if message.get("role") != "user":
+            continue
+        key = detect_topic(message.get("content") or "")
+        if key != "general":
+            state["active_topic"] = key
+            break
+    state["phase"] = "listening" if state["active_topic"] else "ready"
+    state["depth"] = max(0, min(int(turn or 0), 5))
+    return state
+
+
+def _add_pending(state: Dict, keys: List[str]) -> List[str]:
+    added: List[str] = []
+    active = state.get("active_topic") or ""
+    for key in keys:
+        key = _clean_topic(key)
+        if not key or key == "general" or key == active:
+            continue
+        if key in state["pending_topics"]:
+            continue
+        state["pending_topics"].append(key)
+        added.append(key)
+    state["pending_topics"] = state["pending_topics"][:6]
+    return added
+
+
+def _label_list(keys: List[str]) -> str:
+    labels = [topic_label(key) for key in keys if key]
+    if not labels:
+        return "what's been on your mind"
+    if len(labels) == 1:
+        return labels[0]
+    if len(labels) == 2:
+        return f"{labels[0]} and {labels[1]}"
+    return ", ".join(labels[:-1]) + f", and {labels[-1]}"
+
+
+def _pick_fresh(items: List[str], seed: int, previous: str = "") -> str:
+    for offset in range(len(items)):
+        candidate = items[(seed + offset) % len(items)]
+        if previous and candidate in previous:
+            continue
+        return candidate
+    return items[seed % len(items)]
+
+
+def _topic_open_question(topic: str, seed: int, previous: str) -> str:
+    pool = TOPIC_OPEN_QUESTIONS.get(topic) or TOPIC_OPEN_QUESTIONS["general"]
+    return _pick_fresh(pool, seed, previous)
+
+
+def _cases_for(topic: str) -> List[Dict]:
+    rows = TOPIC_CASES.get(topic) or TOPIC_CASES["general"]
+    return [{"id": case_id, "label": label} for case_id, label in rows]
+
+
+def _public_topics(items: List[Dict]) -> List[Dict]:
+    return [
+        {
+            "key": item.get("key") or "general",
+            "label": item.get("label") or topic_label(item.get("key") or "general"),
+            "score": int(item.get("score") or 0),
+            "evidence": item.get("evidence") or "",
+        }
+        for item in items
+    ]
+
+
+def _out(
+    reply: str,
+    state: Dict,
+    *,
+    action: str = "explore",
+    mode: str = "rules",
+    end: bool = False,
+    topics: Optional[List[Dict]] = None,
+    cases: Optional[List[Dict]] = None,
+    llm_allowed: bool = False,
+    end_reason: str = "",
+) -> Dict:
+    payload: Dict = {
+        "reply": reply,
+        "mode": mode,
+        "topic": state.get("active_topic") or "general",
+        "end": bool(end),
+        "action": action,
+        "phase": state.get("phase") or "listening",
+        "emotion": state.get("emotion") or "",
+        "pending_topics": list(state.get("pending_topics") or []),
+        "topic_labels": {key: label for key, label, _words in TOPICS},
+        "conversation": dict(state),
+        "llm_allowed": bool(llm_allowed),
+    }
+    if topics is not None:
+        payload["topics"] = _public_topics(topics)
+    if cases:
+        payload["cases"] = cases
+    if end_reason:
+        payload["end_reason"] = end_reason
+    return payload
+
+
+def _inventory_reply(keys: List[str], overwhelmed: bool = False) -> str:
+    labels = _label_list(keys)
+    if len(keys) == 2:
+        return (
+            f"I hear two things at once — {labels}. "
+            "Which one feels loudest right now?"
+        )
+    if overwhelmed:
+        return (
+            f"That's a lot to hold at once. I heard {labels}. "
+            "Which one feels loudest right now?"
+        )
+    return (
+        f"I heard a few things on your mind — {labels}. That's a lot at once. "
+        "Which one feels loudest right now?"
+    )
+
+
+def _park_line(keys: List[str]) -> str:
+    if not keys:
+        return ""
+    if len(keys) == 1:
+        return f"I also heard {topic_label(keys[0])} — I'll keep it here."
+    return f"I also heard {_label_list(keys)} — I'll keep those here."
+
+
+def _open_topic(
+    state: Dict,
+    key: str,
+    seed: int,
+    previous: str,
+    *,
+    starter: bool = False,
+    old_topic: str = "",
+) -> str:
+    if starter:
+        pool = [question for topic_key, _label, question in STARTER_TOPICS if topic_key == key]
+        question = _pick_fresh(pool or TOPIC_OPEN_QUESTIONS["general"], seed, previous)
+        return f"Okay. {question}"
+
+    question = _topic_open_question(key, seed, previous)
+    remaining = list(state.get("pending_topics") or [])
+    if old_topic and old_topic != key:
+        lead = f"Okay, let's move to {topic_label(key)}."
+        park = f"I'll keep {topic_label(old_topic)} here."
+        return f"{lead} {park} {question}"
+    if remaining:
+        return (
+            f"Okay. Let's stay with {topic_label(key)}. "
+            f"I'll keep {_label_list(remaining)} here. {question}"
+        )
+    return f"Okay. Let's stay with {topic_label(key)}. {question}"
+
+
+def _bridge_reply(state: Dict, seed: int, pending: List[str]) -> str:
+    active = state.get("active_topic") or "general"
+    if pending:
+        parked = _label_list(pending)
+        parked = parked[:1].upper() + parked[1:]
+        return (
+            f"We've been with {topic_label(active)} for a while. "
+            f"{parked} {'are' if len(pending) > 1 else 'is'} still here. "
+            "Do you want to go to one, stay here, or stop?"
+        )
+    if seed % 2:
+        return (
+            f"We've been with {topic_label(active)} for a while. "
+            "We can stay a little longer, or stop here. What feels right?"
+        )
+    return (
+        f"We've reached a quieter place with {topic_label(active)}. "
+        "We can stop here, or stay a little longer."
+    )
+
+
+def _continue_topic(
+    state: Dict,
+    seed: int,
+    previous: str,
+    *,
+    park_keys: Optional[List[str]] = None,
+    text: str = "",
+) -> Dict:
+    topic = state.get("active_topic") or "general"
+    # A close is offered after several real steps, and only when the person's
+    # reply is winding down. A long, still-unfolding answer is never cut across.
+    winding_down = len(WORD_RE.findall(text or "")) <= 9
+    if (
+        state.get("depth", 0) >= 5
+        and not state.get("close_offered")
+        and winding_down
+    ):
+        state["close_offered"] = True
+        state["phase"] = "exploration"
+        return _out(
+            _bridge_reply(state, seed, state.get("pending_topics") or []),
+            state,
+            action="offer_close",
+            cases=_cases_for(topic),
+        )
+    if state.get("depth", 0) >= 5:
+        # They chose to keep going after the offer. Do not loop the same offer.
+        state["depth"] = 4
+
+    state["depth"] = min(int(state.get("depth") or 0) + 1, 5)
+    state["clarify"] = False
+    state["followup"] = True
+    reflection = _pick_fresh(REFLECTIONS.get(topic, REFLECTIONS["general"]), seed, previous)
+    follow = _depth_question(topic, state["depth"], seed + 3, previous)
+    if park_keys:
+        park = _park_line(park_keys)
+        reply = f"{reflection} {park} {follow}"
+    else:
+        reply = f"{reflection} {follow}" if follow and follow not in reflection else reflection
+    state["phase"] = "exploration"
+    return _out(
+        reply,
+        state,
+        action="explore",
+        cases=_cases_for(topic),
+        llm_allowed=True,
+    )
+
+
+def _switch_topic(
+    state: Dict,
+    key: str,
+    seed: int,
+    previous: str,
+    *,
+    starter: bool = False,
+    order: Optional[List[str]] = None,
+) -> Dict:
+    old_topic = state.get("active_topic") or ""
+    if old_topic and old_topic != key:
+        if old_topic not in state["explored_topics"]:
+            state["explored_topics"].append(old_topic)
+        if old_topic not in state["pending_topics"]:
+            state["pending_topics"].append(old_topic)
+    state["pending_topics"] = [
+        item for item in state["pending_topics"] if item and item != key
+    ]
+    if order:
+        # The person's own order is the priority. Anything not in their list
+        # (for example the subject they just left) stays at the end.
+        wanted = []
+        for item in order:
+            clean = _clean_topic(item)
+            if clean and clean != key and clean not in wanted:
+                wanted.append(clean)
+        state["pending_topics"] = [
+            item for item in wanted if item in state["pending_topics"]
+        ] + [item for item in state["pending_topics"] if item not in wanted]
+    state["pending_topics"] = state["pending_topics"][:6]
+    state["active_topic"] = key
+    state["depth"] = 0
+    state["why_count"] = 0
+    state["drill"] = False
+    state["drill_case"] = ""
+    state["close_offered"] = False
+    state["clarify"] = False
+    state["followup"] = True
+    state["phase"] = "exploration"
+
+    reply = _open_topic(
+        state,
+        key,
+        seed,
+        previous,
+        starter=starter,
+        old_topic=old_topic,
+    )
+    return _out(
+        reply,
+        state,
+        action="switch" if old_topic and old_topic != key else "topic_selected",
+        cases=_cases_for(key),
+        llm_allowed=False,
+    )
+
+
+def _end_reply(state: Dict, reason: str, history: List[Dict]) -> Dict:
+    has_spoken = any(
+        (message.get("content") or "").strip()
+        for message in history
+        if message.get("role") == "user"
+    )
+    state["phase"] = "closing"
+    state["drill"] = False
+    state["followup"] = False
+    state["clarify"] = False
+    if reason == "drill_complete":
+        reply = (
+            "That's seven questions, and we can leave it there. "
+            "Thank you for staying with it."
+        )
+    elif has_spoken:
+        reply = "Okay. Let's leave it here. Thank you for saying what you did."
+    else:
+        reply = "Okay. We can leave it here. The door stays open."
+    return _out(reply, state, action="close", end=True, end_reason=reason)
+
+
+def _handle_control(
+    control: Dict,
+    state: Dict,
+    seed: int,
+    previous: str,
+    history: List[Dict],
+) -> Dict:
+    kind = str(control.get("type") or "").strip()
+
+    if kind in ("leave", "end", "stop"):
+        return _end_reply(state, "requested", history)
+
+    if kind == "free":
+        state["active_topic"] = ""
+        state["pending_topics"] = []
+        state["depth"] = 0
+        state["phase"] = "listening"
+        return _out(
+            "Okay. Go wherever you want. I'll follow.",
+            state,
+            action="talk_free",
+        )
+
+    if kind in ("select_topic", "starter", "next_topic"):
+        key = _clean_topic(control.get("topic"))
+        if not key and state.get("pending_topics"):
+            key = state["pending_topics"][0]
+        if not key:
+            key = "general"
+        order = control.get("order")
+        return _switch_topic(
+            state,
+            key,
+            seed,
+            previous,
+            starter=(kind == "starter"),
+            order=order if isinstance(order, list) else None,
+        )
+
+    if kind == "cases":
+        topic = _clean_topic(control.get("topic")) or state.get("active_topic") or "general"
+        state["phase"] = "topic_selection"
+        return _out(
+            "Which of these feels closest right now?",
+            state,
+            action="cases",
+            cases=_cases_for(topic),
+        )
+
+    if kind == "drill":
+        topic = _clean_topic(control.get("topic")) or state.get("active_topic") or "general"
+        case_id = str(control.get("case") or "").strip()
+        case_label = ""
+        for candidate in TOPIC_CASES.get(topic, TOPIC_CASES["general"]):
+            if candidate[0] == case_id:
+                case_label = candidate[1]
+                break
+        state["active_topic"] = topic
+        state["pending_topics"] = [
+            item for item in state.get("pending_topics", []) if item != topic
+        ]
+        state["depth"] = 0
+        state["drill"] = True
+        state["drill_case"] = case_id
+        state["why_count"] = 1
+        state["clarify"] = False
+        state["phase"] = "exploration"
+        lead = f"Okay. Let's stay with {case_label.lower()}. " if case_label else "Okay. Let's stay with this. "
+        reply = lead + WHY_QUESTIONS[0]
+        return _out(reply, state, action="drill")
+
+    return _out(
+        "I'm here. Say it however it comes out.",
+        state,
+        action="pause",
+    )
+
+
+def _handle_evasive(
+    state: Dict,
+    *,
+    refuse: bool,
+) -> Dict:
+    active = state.get("active_topic") or ""
+    if state.get("drill"):
+        state["phase"] = "exploration"
+        state["clarify"] = True
+        return _out(
+            "That's okay. We don't have to force an answer. "
+            "We can try one more angle, or leave it here.",
+            state,
+            action="cases",
+            cases=_cases_for(active or "general"),
+        )
+    if active:
+        state["phase"] = "exploration"
+        state["clarify"] = True
+        if refuse:
+            reply = (
+                f"Okay. We can leave that question. "
+                f"Do you want to stay with {topic_label(active)} in another way, or stop here?"
+            )
+        else:
+            reply = (
+                "That's okay. No answer needed. "
+                f"What's one part of {topic_label(active)} you can say without solving it?"
+            )
+        return _out(
+            reply,
+            state,
+            action="offer_close" if refuse else "clarify",
+            cases=_cases_for(active),
+        )
+    if refuse:
+        state["phase"] = "listening"
+        return _out(
+            "Okay. We can leave that question. Do you want to talk about something else, or stop here?",
+            state,
+            action="offer_close",
+        )
+    state["phase"] = "topic_selection"
+    state["clarify"] = True
+    return _out(
+        "That's okay. We don't have to name it yet. Which of these feels closest?",
+        state,
+        action="cases",
+        cases=_cases_for("general"),
+    )
+
+
+def _normalise_text(text: str) -> str:
+    return re.sub(r"[^a-z0-9\u0900-\u097F ]+", "", (text or "").lower()).strip()
+
+
+def _is_repeat(text: str, history: List[Dict]) -> bool:
+    current = _normalise_text(text)
+    if not current:
+        return False
+    for message in reversed(history):
+        if message.get("role") != "user":
+            continue
+        previous = _normalise_text(message.get("content") or "")
+        return bool(previous) and previous == current
+    return False
+
+
 def respond(
     text: str,
     profile: Optional[Dict] = None,
     history: Optional[List[Dict]] = None,
     turn: int = 0,
+    conversation: Optional[Dict] = None,
+    control: Optional[Dict] = None,
 ) -> Dict:
-    """Return the next thing The Unheard says."""
+    """Return the next thing The Unheard says.
+
+    The server stays stateless. The browser sends back the small conversation
+    state it received last time: active topic, parked topics, per-section depth,
+    and whether a seven-question drill is running.
+    """
     profile = profile or {}
     history = history or []
     text = (text or "").strip()
-
-    if not text:
-        return {"reply": "I'm here. Take your time.", "mode": "rules", "topic": "general", "end": False}
-
-    if is_crisis(text):
-        return {"reply": CRISIS_REPLY, "mode": "safety", "topic": "crisis", "end": False}
-
-    if is_medical(text):
-        return {"reply": MEDICAL_REPLY, "mode": "safety", "topic": "medical", "end": False}
-
-    seed = _seed(text, turn)
-    topic = topic_with_context(text, history)
+    state = _normalise_conversation(conversation, history, turn)
+    seed = _seed(text or "quiet", turn)
     previous = _last_assistant(history)
 
-    # Normal greetings/small talk: respond like a human, then invite context.
-    if is_greeting(text):
-        reply = _pick(GREETING_REPLIES, seed)
-        return {"reply": reply, "mode": "rules", "topic": "greeting", "end": False}
+    if isinstance(control, dict) and control.get("type"):
+        return _handle_control(control, state, seed, previous, history)
 
+    if not text:
+        state["phase"] = "listening"
+        return _out("I'm here. Take your time.", state, action="pause")
+
+    # Safety always wins. These replies are never sent to a model and never end
+    # the conversation on the person's behalf.
+    if is_crisis(text):
+        state["phase"] = "listening"
+        return _out(CRISIS_REPLY, state, action="safety", mode="safety")
+    if is_medical(text):
+        state["phase"] = "listening"
+        return _out(MEDICAL_REPLY, state, action="safety", mode="safety")
+    if is_sensitive(text):
+        state["phase"] = "listening"
+        return _out(SENSITIVE_REPLY, state, action="safety", mode="safety")
+
+    if wants_end(text):
+        return _end_reply(state, "requested", history + [{"role": "user", "content": text}])
+
+    if is_greeting(text):
+        state["phase"] = "listening"
+        return _out(_pick(GREETING_REPLIES, seed), state, action="greeting")
     if is_small_talk(text):
-        reply = _pick(SMALL_TALK_REPLIES, seed)
-        return {"reply": reply, "mode": "rules", "topic": "greeting", "end": False}
+        state["phase"] = "listening"
+        return _out(_pick(SMALL_TALK_REPLIES, seed), state, action="greeting")
 
     if is_filler(text):
-        # No real content yet: gently find context from what they already shared.
-        has_context = any(m.get("role") == "user" and not is_filler((m.get("content") or "")) for m in history)
-        if has_context:
-            reply = "I'm listening. Say a little more, in your own words."
-        else:
-            reply = _profile_context_question(profile, seed)
-        return {"reply": reply, "mode": "rules", "topic": topic, "end": False}
+        state["phase"] = "listening"
+        state["clarify"] = True
+        has_context = any(
+            message.get("role") == "user" and not is_filler(message.get("content") or "")
+            for message in history
+        )
+        reply = (
+            "I'm listening. Say a little more, in your own words."
+            if has_context
+            else _profile_context_question(profile, seed)
+        )
+        return _out(reply, state, action="clarify")
 
     focus = focus_phrase(text, history)
 
     if wants_listen_only(text):
+        state["phase"] = "listening"
         reply = (
             "Okay. I'm listening. Take as long as you need with it."
             if focus
             else _pick(LISTEN_ACK, seed)
         )
-        return {"reply": reply, "mode": "rules", "topic": topic, "end": False}
+        return _out(reply, state, action="listen")
 
     if asks_for_help(text):
+        state["phase"] = "exploration"
         reply = (
             "I won't hand you a checklist. Let's stay with this together — what part feels stuck?"
             if focus
             else "I can stay with this with you. What part feels hardest right now?"
         )
-        return {"reply": reply, "mode": "rules", "topic": topic, "end": False}
+        return _out(reply, state, action="clarify")
 
-    depth = max(0, min(turn, len(DEPTH_LADDER) - 1))
+    state["emotion"] = detect_emotion(text) or state.get("emotion") or ""
 
-    # Stay on their subject and deepen one step at a time. No quoted echoes and
-    # no clinical questioning: just a warm acknowledgement and an invitation.
-    if focus or topic != "general":
-        reflection = _pick(REFLECTIONS.get(topic, REFLECTIONS["general"]), seed)
-        follow = _depth_question(topic, depth, seed + 3, previous)
-        reply = f"{reflection} {follow}" if follow and follow not in reflection else reflection
-    else:
-        # No clear context yet. Don't guess. Use their profile to find context.
-        reply = _profile_context_question(profile, seed)
+    if refuses_question(text):
+        return _handle_evasive(state, refuse=True)
+    if is_evasive(text):
+        return _handle_evasive(state, refuse=False)
 
-    # Never repeat the exact previous line.
-    if previous and reply[:45] == previous[:45]:
-        reflection = _pick(REFLECTIONS.get(topic, REFLECTIONS["general"]), seed + 1)
-        follow = _depth_question(topic, depth, seed + 5, previous)
-        reply = f"{reflection} {follow}" if follow and follow not in reflection else reflection
+    if state.get("drill"):
+        next_count = int(state.get("why_count") or 0) + 1
+        if next_count > len(WHY_QUESTIONS):
+            return _end_reply(state, "drill_complete", history + [{"role": "user", "content": text}])
+        state["why_count"] = next_count
+        state["phase"] = "exploration"
+        reply = WHY_QUESTIONS[next_count - 1]
+        return _out(reply, state, action="drill")
 
-    return {"reply": reply, "mode": "rules", "topic": topic, "end": False}
+    details = detect_topics(text)
+    keys = [item["key"] for item in details]
+    active = state.get("active_topic") or ""
+    overwhelmed = is_overwhelmed(text)
+
+    if _is_repeat(text, history) and active:
+        state["phase"] = "exploration"
+        state["depth"] = min(int(state.get("depth") or 0) + 1, 4)
+        follow = _depth_question(active, state["depth"], seed + 7, previous)
+        state["close_offered"] = False
+        return _out(
+            f"You've come back to that more than once. It sounds important. {follow}",
+            state,
+            action="explore",
+            cases=_cases_for(active),
+            llm_allowed=False,
+        )
+
+    if not keys:
+        if active:
+            return _continue_topic(state, seed, previous, text=text)
+        state["phase"] = "listening"
+        if len(WORD_RE.findall(text)) >= 6 or overwhelmed:
+            return _out(
+                "I'm following you. What part of that feels most present right now?",
+                state,
+                action="clarify",
+            )
+        return _out(
+            _profile_context_question(profile, seed),
+            state,
+            action="clarify",
+        )
+
+    if active and active in keys:
+        extras = [key for key in keys if key != active]
+        newly_parked = _add_pending(state, extras)
+        return _continue_topic(
+            state,
+            seed,
+            previous,
+            park_keys=newly_parked,
+            text=text,
+        )
+
+    if active and active not in keys:
+        if len(keys) >= 2:
+            old_topic = active
+            state["active_topic"] = ""
+            state["depth"] = 0
+            state["phase"] = "topic_selection"
+            state["pending_topics"] = []
+            for key in keys + [old_topic] + list(state.get("pending_topics") or []):
+                _add_pending(state, [key])
+            reply = (
+                f"I hear {_label_list(keys)}. {topic_label(old_topic)} is still here too. "
+                "Which one do you want to go to?"
+            )
+            return _out(
+                reply,
+                state,
+                action="inventory",
+                topics=details,
+            )
+        return _switch_topic(state, keys[0], seed, previous)
+
+    if len(keys) >= 2 or (keys and overwhelmed):
+        state["active_topic"] = ""
+        state["pending_topics"] = []
+        state["depth"] = 0
+        state["phase"] = "topic_selection"
+        _add_pending(state, keys)
+        return _out(
+            _inventory_reply(keys, overwhelmed),
+            state,
+            action="inventory",
+            topics=details,
+        )
+
+    key = keys[0]
+    state["active_topic"] = key
+    state["depth"] = 0
+    state["clarify"] = False
+    state["phase"] = "exploration"
+    question = _topic_open_question(key, seed + 5, previous)
+    reflection = _pick_fresh(REFLECTIONS.get(key, REFLECTIONS["general"]), seed, previous)
+    reply = f"{reflection} {question}"
+    return _out(
+        reply,
+        state,
+        action="explore",
+        cases=_cases_for(key),
+        llm_allowed=True,
+    )
 
 
 def _snippet(text: str, limit: int = 110) -> str:
@@ -732,8 +1767,20 @@ def safety_reflection(history: Optional[List[Dict]] = None) -> Optional[Dict]:
     low = " ".join(messages).lower()
     crisis = any(re.search(p, low) for p in CRISIS_PATTERNS)
     medical = any(re.search(p, low) for p in MEDICAL_PATTERNS)
-    if not crisis and not medical:
+    sensitive = any(re.search(p, low) for p in SENSITIVE_PATTERNS)
+    if not crisis and not medical and not sensitive:
         return None
+
+    if sensitive and not crisis:
+        return {
+            "title": "You reached out",
+            "lines": [
+                "What happened is not your fault.",
+                "You don't owe anyone the details, and you don't have to carry it alone.",
+                "Tele-MANAS 14416 is free and open day and night. KIRAN 1800-599-0019. Call 112 if you are in danger right now.",
+            ],
+            "mode": "safety",
+        }
 
     if medical and not crisis:
         return {
@@ -741,7 +1788,7 @@ def safety_reflection(history: Optional[List[Dict]] = None) -> Optional[Dict]:
             "lines": [
                 "You said something that matters, and you said it here.",
                 "This isn't something to sort out alone.",
-                "Tele-MANAS 14416 is free and open day and night. They can tell you what support is available.",
+                "Tele-MANAS 14416 and KIRAN 1800-599-0019 are free and open day and night. They can tell you what support is available.",
             ],
             "mode": "safety",
         }
@@ -757,8 +1804,24 @@ def safety_reflection(history: Optional[List[Dict]] = None) -> Optional[Dict]:
     }
 
 
-def reflect(profile: Optional[Dict] = None, history: Optional[List[Dict]] = None) -> Dict:
-    """Three honest lines. No fake insight, no diagnosis."""
+EMOTION_LINES: Dict[str, str] = {
+    "overwhelmed": "It sounded like everything was arriving at once.",
+    "anxious": "There was a lot of worry in what you said.",
+    "angry": "There was anger in it, and something underneath it.",
+    "sad": "Some of it sounded painful to say out loud.",
+    "ashamed": "You were hard on yourself in what you said.",
+    "lonely": "Being alone came up more than once.",
+    "tired": "Tiredness ran through what you said.",
+    "numb": "Some of it sounded held for a long time.",
+}
+
+
+def reflect(
+    profile: Optional[Dict] = None,
+    history: Optional[List[Dict]] = None,
+    conversation: Optional[Dict] = None,
+) -> Dict:
+    """One to four grounded observations. No fake insight, no diagnosis."""
     profile = profile or {}
     history = history or []
     user_msgs = [(m.get("content") or "").strip() for m in history if m.get("role") == "user"]
@@ -769,25 +1832,33 @@ def reflect(profile: Optional[Dict] = None, history: Optional[List[Dict]] = None
         return safety
 
     if not user_msgs:
+        # Nothing was said, so there is nothing to interpret. The screen shows
+        # a quiet note instead of manufacturing insight.
         return {
             "title": "A quiet session",
-            "lines": [
-                "You opened the space but didn't speak yet.",
-                "That's allowed. Nothing was expected of you.",
-                "Coming back when you're ready is enough.",
-            ],
+            "lines": [],
+            "quiet": True,
+            "topics": [],
+            "remaining_topics": [],
+            "mode": "rules",
         }
 
-    found: List[str] = []
+    scores: Dict[str, int] = {}
+    order: List[str] = []
     for msg in user_msgs:
-        key = detect_topic(msg)
-        if key != "general" and key not in found:
-            found.append(key)
-    found = found[:2]
+        for item in detect_topics(msg):
+            key = item["key"]
+            if key == "general":
+                continue
+            if key not in scores:
+                scores[key] = 0
+                order.append(key)
+            scores[key] += int(item.get("score") or 1)
 
-    if found:
-        labels = [topic_label(k) for k in found]
-        phrase = " and ".join(labels)
+    found = sorted(order, key=lambda key: (-scores.get(key, 0), order.index(key)))[:4]
+    labels = [topic_label(key) for key in found]
+    if labels:
+        phrase = _label_list(found)
         title = "About " + labels[0]
     else:
         phrase = "what's been on your mind"
@@ -795,11 +1866,47 @@ def reflect(profile: Optional[Dict] = None, history: Optional[List[Dict]] = None
 
     longest = max(user_msgs, key=len)
     seed = _seed(longest, len(user_msgs))
+    joined = " ".join(user_msgs)
+    emotion = detect_emotion(joined)
 
-    lines = [
-        f"You spoke about {phrase}.",
-        f'The part that seemed heaviest: "{_snippet(longest)}"',
-        f"One thing still open: {_pick(REFLECT_QUESTIONS, seed)}. No need to solve it today.",
-    ]
+    lines: List[str] = []
+    if labels:
+        lines.append(f"You spoke about {phrase}.")
+    if len(WORD_RE.findall(longest)) >= 5:
+        lines.append(f'The part that seemed heaviest: "{_snippet(longest)}"')
+    if emotion and emotion in EMOTION_LINES:
+        lines.append(EMOTION_LINES[emotion])
+    if len(user_msgs) > 1 or len(lines) < 2:
+        lines.append(
+            f"One thing still open: {_pick(REFLECT_QUESTIONS, seed)}. "
+            "No need to solve it today."
+        )
 
-    return {"title": title, "lines": lines}
+    pending = []
+    if isinstance(conversation, dict):
+        for key in conversation.get("pending_topics") or []:
+            clean = _clean_topic(key)
+            if clean and clean != "general" and clean not in pending:
+                pending.append(clean)
+    if pending:
+        plural = len(pending) > 1
+        lines.append(
+            f"{_label_list(pending)} {'are' if plural else 'is'} still there. "
+            f"{'They' if plural else 'It'} can wait for another conversation."
+        )
+
+    # A list, not a report. Deduplicate and never exceed four observations.
+    unique: List[str] = []
+    for line in lines:
+        if line and line not in unique:
+            unique.append(line)
+    if not unique:
+        unique.append(f'The part that stayed: "{_snippet(longest)}"')
+
+    return {
+        "title": title,
+        "lines": unique[:4],
+        "topics": labels,
+        "remaining_topics": [topic_label(key) for key in pending],
+        "mode": "rules",
+    }

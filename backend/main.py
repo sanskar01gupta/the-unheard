@@ -51,17 +51,29 @@ class RespondRequest(BaseModel):
     profile: Optional[Profile] = None
     history: List[Message] = Field(default_factory=list)
     turn: int = 0
+    # Ephemeral, browser-held state. The server never stores it.
+    conversation: Optional[Dict[str, Any]] = None
+    control: Optional[Dict[str, Any]] = None
 
 
 class ReflectRequest(BaseModel):
     profile: Optional[Profile] = None
     history: List[Message] = Field(default_factory=list)
+    conversation: Optional[Dict[str, Any]] = None
 
 
 class TTSRequest(BaseModel):
     text: str = Field(default="", max_length=1200)
     lang: Optional[str] = None
     gender: Optional[str] = "male"
+
+
+def _dump(model: BaseModel) -> Dict[str, Any]:
+    """Work with Pydantic 2 (model_dump) and older Pydantic 1 (.dict)."""
+    dumper = getattr(model, "model_dump", None)
+    if callable(dumper):
+        return dumper()
+    return model.dict()  # type: ignore[attr-defined]
 
 
 @app.get("/api/health")
@@ -106,21 +118,31 @@ async def tts_speak(payload: TTSRequest):
 
 @app.post("/api/respond")
 async def respond(payload: RespondRequest) -> Dict[str, Any]:
-    profile = payload.profile.dict() if payload.profile else {}
-    history = [m.dict() for m in payload.history]
+    profile = _dump(payload.profile) if payload.profile else {}
+    history = [_dump(m) for m in payload.history]
 
     result = engine.respond(
         text=payload.text,
         profile=profile,
         history=history,
         turn=payload.turn,
+        conversation=payload.conversation,
+        control=payload.control,
     )
 
-    # Safety always wins: never hand a crisis message to the LLM.
-    if result.get("mode") == "safety":
+    # Safety always wins: never hand a crisis message to the LLM. Topic maps,
+    # drills, endings and choices are also deterministic, so they never spend a
+    # model call or get rewritten by one.
+    allow_llm = bool(result.pop("llm_allowed", False))
+    if result.get("mode") == "safety" or not allow_llm:
         return result
 
-    upgraded = await llm.reply(payload.text, history, profile)
+    upgraded = await llm.reply(
+        payload.text,
+        history,
+        profile,
+        conversation=result.get("conversation"),
+    )
     if upgraded:
         result["reply"] = upgraded
         result["mode"] = "ai"
@@ -130,19 +152,23 @@ async def respond(payload: RespondRequest) -> Dict[str, Any]:
 
 @app.post("/api/reflect")
 async def reflect(payload: ReflectRequest) -> Dict[str, Any]:
-    profile = payload.profile.dict() if payload.profile else {}
-    history = [m.dict() for m in payload.history]
+    profile = _dump(payload.profile) if payload.profile else {}
+    history = [_dump(m) for m in payload.history]
 
     # Safety is rules-based: a model must never replace the helplines.
     safety = engine.safety_reflection(history)
     if safety:
         return safety
 
-    upgraded = await llm.reflect(history, profile)
+    upgraded = await llm.reflect(history, profile, conversation=payload.conversation)
     if upgraded:
         return upgraded
 
-    return engine.reflect(profile=profile, history=history)
+    return engine.reflect(
+        profile=profile,
+        history=history,
+        conversation=payload.conversation,
+    )
 
 
 @app.get("/")
