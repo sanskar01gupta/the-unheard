@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import engine, llm, tts
+from . import emotion, engine, llm, tts
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -60,6 +60,23 @@ class ReflectRequest(BaseModel):
     profile: Optional[Profile] = None
     history: List[Message] = Field(default_factory=list)
     conversation: Optional[Dict[str, Any]] = None
+    # Self-reported, browser-held snapshots. No database.
+    state_a: Optional[Dict[str, Any]] = None
+    state_b: Optional[Dict[str, Any]] = None
+
+
+class EmotionStartRequest(BaseModel):
+    emotion: str
+    intensity: int
+    custom_emotion: Optional[str] = None
+
+
+class EmotionEndRequest(BaseModel):
+    state_a: Dict[str, Any]
+    emotion: str
+    intensity: int
+    custom_emotion: Optional[str] = None
+    feelings: List[str] = Field(default_factory=list)
 
 
 class TTSRequest(BaseModel):
@@ -86,6 +103,73 @@ async def health() -> Dict[str, Any]:
         "llm": llm.enabled(),
         "tts": tts.info()["providers"],
         "engine": "rules+optional-llm",
+    }
+
+
+@app.get("/api/emotion/options")
+async def emotion_options() -> Dict[str, Any]:
+    """The small, fixed contract the capture UI can render later."""
+    return emotion.options()
+
+
+@app.post("/api/emotion/start")
+async def emotion_start(payload: EmotionStartRequest) -> Dict[str, Any]:
+    state = emotion.normalise_state(
+        {
+            "emotion": payload.emotion,
+            "intensity": payload.intensity,
+            "custom_emotion": payload.custom_emotion,
+        },
+        stage="A",
+    )
+    if not state["valid"]:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": "invalid_state_a",
+                "state": state,
+                "message": "Choose one of the listed emotions and a 1-10 intensity.",
+            },
+        )
+    return {
+        "state_a": state,
+        "prompt": emotion.INITIAL_PROMPT,
+        "intensity": {"min": 1, "max": 10},
+        "emotions": [{"value": key, "label": label} for key, label in emotion.EMOTIONS],
+    }
+
+
+@app.post("/api/emotion/end")
+async def emotion_end(payload: EmotionEndRequest) -> Dict[str, Any]:
+    state_a = emotion.normalise_state(payload.state_a, stage="A")
+    state_b = emotion.normalise_state(
+        {
+            "emotion": payload.emotion,
+            "intensity": payload.intensity,
+            "custom_emotion": payload.custom_emotion,
+            "feelings": payload.feelings,
+        },
+        stage="B",
+    )
+    if not state_a["valid"] or not state_b["valid"]:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": "invalid_state_b",
+                "state_a": state_a,
+                "state_b": state_b,
+                "message": "Both the initial state and a valid final state are needed.",
+            },
+        )
+
+    return {
+        "state_a": state_a,
+        "state_b": state_b,
+        "transition": emotion.transition(state_a, state_b),
+        "prompt": emotion.FINAL_PROMPT,
+        "feelings": [
+            {"value": key, "label": label} for key, label in emotion.FEELINGS
+        ],
     }
 
 
@@ -166,15 +250,23 @@ async def reflect(payload: ReflectRequest) -> Dict[str, Any]:
     if safety:
         return safety
 
-    upgraded = await llm.reflect(history, profile, conversation=payload.conversation)
-    if upgraded:
-        return upgraded
-
-    return engine.reflect(
+    grounded = engine.reflect(
         profile=profile,
         history=history,
         conversation=payload.conversation,
+        state_a=payload.state_a,
+        state_b=payload.state_b,
     )
+
+    upgraded = await llm.reflect(history, profile, conversation=payload.conversation)
+    if upgraded:
+        # The model writes prose, never the state comparison. Keep the grounded
+        # before/after contract attached to its note.
+        upgraded["emotional_transition"] = grounded.get("emotional_transition")
+        upgraded["before_after"] = grounded.get("before_after")
+        return upgraded
+
+    return grounded
 
 
 @app.get("/")

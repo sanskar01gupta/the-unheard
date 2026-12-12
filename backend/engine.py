@@ -13,6 +13,8 @@ import re
 import zlib
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import emotion
+
 CRISIS_PATTERNS = [
     r"\bkill myself\b", r"\bkilling myself\b", r"\bsuicide\b", r"\bsuicidal\b",
     r"\bend my life\b", r"\bend it all\b", r"\bwant to die\b", r"\bwanna die\b",
@@ -601,6 +603,24 @@ OVERWHELM_PATTERNS = [
     r"confused", r"sab kuch", r"samajh nahi", r"kahan se",
 ]
 
+# Explicit signs that the conversation is getting heavier, not just that the
+# person arrived with a difficult feeling. A first "I am overwhelmed" is not an
+# escalation; "it is getting worse / I cannot cope" is.
+ESCALATION_PATTERNS = [
+    r"\b(?:getting|feeling) worse\b",
+    r"\bworse than before\b",
+    r"\bmaking it worse\b",
+    r"\bmore (?:anxious|depressed|scared|afraid|panicked)\b",
+    r"\bcan'?t (?:do this|take it|cope|breathe|handle it)\b",
+    r"\bi(?:'m| am) falling apart\b",
+    r"\bpanick(?:ing|ed)\b",
+    r"\bnot helping\b",
+    r"\bwant to (?:stop|quit) (?:talking|this)\b",
+    r"\baur (?:kharab|bura) (?:lag|ho)\b",
+    r"\bzyada (?:tension|darr)\b",
+    r"\bbardasht nahi\b",
+]
+
 EMOTION_PATTERNS: List[Tuple[str, List[str]]] = [
     ("overwhelmed", [
         r"too much", r"everything", r"can'?t handle", r"overwhelmed",
@@ -654,6 +674,11 @@ def is_medical(text: str) -> bool:
 def is_sensitive(text: str) -> bool:
     low = text.lower()
     return any(re.search(p, low) for p in SENSITIVE_PATTERNS)
+
+
+def is_escalating(text: str) -> bool:
+    low = (text or "").lower()
+    return any(re.search(pattern, low) for pattern in ESCALATION_PATTERNS)
 
 
 def wants_listen_only(text: str) -> bool:
@@ -1042,6 +1067,8 @@ def _blank_conversation() -> Dict:
         "emotion": "",
         "clarify": False,
         "followup": True,
+        "pause_offered": False,
+        "escalations": 0,
     }
 
 
@@ -1091,6 +1118,11 @@ def _normalise_conversation(
         state["emotion"] = str(conversation.get("emotion") or "")
         state["clarify"] = bool(conversation.get("clarify"))
         state["followup"] = bool(conversation.get("followup", True))
+        state["pause_offered"] = bool(conversation.get("pause_offered"))
+        try:
+            state["escalations"] = max(0, min(int(conversation.get("escalations") or 0), 9))
+        except (TypeError, ValueError):
+            state["escalations"] = 0
         return state
 
     # Older clients do not send state. Derive a safe one from the transcript.
@@ -1301,7 +1333,8 @@ def _continue_topic(
         # They chose to keep going after the offer. Do not loop the same offer.
         state["depth"] = 4
 
-    state["depth"] = min(int(state.get("depth") or 0) + 1, 5)
+    depth_cap = 2 if state.get("pause_offered") else 5
+    state["depth"] = min(int(state.get("depth") or 0) + 1, depth_cap)
     state["clarify"] = False
     state["followup"] = True
     reflection = _pick_fresh(REFLECTIONS.get(topic, REFLECTIONS["general"]), seed, previous)
@@ -1589,6 +1622,30 @@ def respond(
     if wants_end(text):
         return _end_reply(state, "requested", history + [{"role": "user", "content": text}])
 
+    # If the conversation is getting heavier, stop drilling and offer a way
+    # out. The existing frontend already knows how to render offer_close.
+    if is_escalating(text):
+        state["escalations"] = int(state.get("escalations") or 0) + 1
+        state["drill"] = False
+        state["why_count"] = 0
+        state["depth"] = min(int(state.get("depth") or 0), 2)
+        state["close_offered"] = True
+        state["phase"] = "paused"
+        if not state.get("pause_offered"):
+            state["pause_offered"] = True
+            return _out(
+                "That sounds like it is getting heavier. We can pause here, "
+                "change direction, or stop. You don't have to keep going.",
+                state,
+                action="offer_close",
+            )
+        return _out(
+            "I'm still here. We don't have to go deeper. We can stay with what "
+            "you have already said, or stop whenever you want.",
+            state,
+            action="pause",
+        )
+
     if is_greeting(text):
         state["phase"] = "listening"
         return _out(_pick(GREETING_REPLIES, seed), state, action="greeting")
@@ -1815,11 +1872,26 @@ EMOTION_LINES: Dict[str, str] = {
     "numb": "Some of it sounded held for a long time.",
 }
 
+# Cautious language only. These are possibilities to offer back, never labels
+# imposed on the person.
+UNDERNEATH_LINES: Dict[str, str] = {
+    "overwhelmed": "too much arriving at once, with nowhere to put it",
+    "anxious": "fear about what might happen next",
+    "angry": "something important that has not felt heard",
+    "sad": "a loss or disappointment that has not had room",
+    "ashamed": "a harsh judgment of yourself",
+    "lonely": "wanting to be met and not feeling met",
+    "tired": "weariness that has gone on longer than rest can fix",
+    "numb": "feelings held at a distance",
+}
+
 
 def reflect(
     profile: Optional[Dict] = None,
     history: Optional[List[Dict]] = None,
     conversation: Optional[Dict] = None,
+    state_a: Optional[Dict] = None,
+    state_b: Optional[Dict] = None,
 ) -> Dict:
     """One to four grounded observations. No fake insight, no diagnosis."""
     profile = profile or {}
@@ -1831,6 +1903,9 @@ def reflect(
     if safety:
         return safety
 
+    emotional_transition = emotion.transition(state_a, state_b)
+    has_states = bool(emotional_transition.get("initial") or emotional_transition.get("final"))
+
     if not user_msgs:
         # Nothing was said, so there is nothing to interpret. The screen shows
         # a quiet note instead of manufacturing insight.
@@ -1840,6 +1915,16 @@ def reflect(
             "quiet": True,
             "topics": [],
             "remaining_topics": [],
+            "emotional_transition": emotional_transition if has_states else None,
+            "before_after": {
+                "initial": emotional_transition.get("initial"),
+                "final": emotional_transition.get("final"),
+                "transition": emotional_transition["direction"],
+                "delta": emotional_transition.get("delta"),
+                "what_i_heard": "Nothing was said out loud.",
+                "what_might_be_underneath": "There is nothing to interpret today.",
+                "what_you_understand_now": "Nothing has to be understood from a silent session.",
+            },
             "mode": "rules",
         }
 
@@ -1888,7 +1973,7 @@ def reflect(
     longest = max(user_msgs, key=len)
     seed = _seed(longest, len(user_msgs))
     joined = " ".join(user_msgs)
-    emotion = detect_emotion(joined)
+    emotion_key = detect_emotion(joined)
 
     lines: List[str] = []
     if labels:
@@ -1897,8 +1982,8 @@ def reflect(
         )
     if len(WORD_RE.findall(longest)) >= 5:
         lines.append(f'The part that seemed heaviest: "{_snippet(longest)}"')
-    if emotion and emotion in EMOTION_LINES:
-        lines.append(EMOTION_LINES[emotion])
+    if emotion_key and emotion_key in EMOTION_LINES:
+        lines.append(EMOTION_LINES[emotion_key])
     # Only name parked subjects that were not already the summary. This avoids
     # saying "you spoke about family, future and work" and then repeating them.
     parked_keys = [key for key in pending if key not in summary_keys]
@@ -1916,18 +2001,94 @@ def reflect(
             "No need to solve it today."
         )
 
+    initial = emotional_transition.get("initial")
+    final = emotional_transition.get("final")
+    final_feelings = set((final or {}).get("feelings") or [])
+
+    if labels:
+        heard = f"You spoke about {phrase}{' today' if explored else ''}."
+        if len(WORD_RE.findall(longest)) >= 5:
+            heard += f' The line that stayed: "{_snippet(longest)}"'
+    else:
+        heard = f'You said: "{_snippet(longest)}"'
+
+    if emotion_key in UNDERNEATH_LINES:
+        underneath = (
+            "Underneath, there may be "
+            + UNDERNEATH_LINES[emotion_key]
+            + ". I may be wrong; only you can say."
+        )
+    elif parked_keys:
+        underneath = (
+            f"There may be more under the surface about {_label_list(parked_keys)}. "
+            "I may be wrong; only you can say."
+        )
+    else:
+        underneath = (
+            "I can't name what is underneath for you. That is yours to name, "
+            "not mine to assume."
+        )
+
+    if "same_as_before" in final_feelings and not (
+        final_feelings & emotion.POSITIVE_FEELINGS
+    ):
+        understand_now = (
+            "You said it feels the same as before. That is honest, and it does "
+            "not erase the fact that you said it out loud."
+        )
+    elif active and active != "general":
+        understand_now = (
+            f"The conversation stayed with {topic_label(active)}. "
+            "Naming that may be the clearest thing you have right now."
+        )
+    elif parked_keys:
+        understand_now = (
+            f"You named {_label_list(parked_keys)} and left room for them. "
+            "Understanding can start with naming."
+        )
+    elif "understood" in final_feelings:
+        understand_now = (
+            "You said you feel understood. That can matter even if the situation "
+            "has not changed."
+        )
+    else:
+        understand_now = (
+            "You stayed with something difficult without forcing an answer. "
+            "That is a form of understanding."
+        )
+
     # A list, not a report. Deduplicate and never exceed four observations.
     unique: List[str] = []
     for line in lines:
         if line and line not in unique:
             unique.append(line)
+    if initial and final:
+        transition_line = (
+            f"You came in feeling {initial['label'].lower()} at "
+            f"{initial['intensity']}/10 and leave feeling {final['label'].lower()} "
+            f"at {final['intensity']}/10. That reads as "
+            f"{emotional_transition['direction'].lower()}."
+        )
+        unique = [transition_line] + [line for line in unique if line != transition_line]
     if not unique:
         unique.append(f'The part that stayed: "{_snippet(longest)}"')
+
+    before_after = {
+        "initial": initial,
+        "final": final,
+        "transition": emotional_transition["direction"],
+        "delta": emotional_transition.get("delta"),
+        "what_i_heard": heard,
+        "what_might_be_underneath": underneath,
+        "what_you_understand_now": understand_now,
+    }
 
     return {
         "title": title,
         "lines": unique[:4],
         "topics": labels,
         "remaining_topics": [topic_label(key) for key in pending],
+        "emotional_transition": emotional_transition if has_states else None,
+        "before_after": before_after,
         "mode": "rules",
     }

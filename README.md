@@ -150,6 +150,7 @@ the-unheard/
 ├── backend/
 │   ├── main.py      FastAPI app, static serving, /api endpoints
 │   ├── engine.py    Deterministic, keyless conversation + reflection engine
+│   ├── emotion.py   State A/State B validation and conservative transition rules
 │   ├── tts.py       Neural voice output (Edge free, Deepgram optional)
 │   └── llm.py       Optional DeepSeek provider (never required)
 ├── static/
@@ -167,10 +168,33 @@ the-unheard/
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/health` | Status, version, whether the optional LLM and neural voice are active |
+| `GET /api/emotion/options` | State A/State B prompts, emotions, intensity range and felt-change options |
+| `POST /api/emotion/start` | Validates and returns State A |
+| `POST /api/emotion/end` | Validates State B and returns the conservative transition |
 | `POST /api/respond` | Next reply from the companion; accepts ephemeral conversation state and control actions |
-| `POST /api/reflect` | One to four grounded observations, or none when nothing was said |
+| `POST /api/reflect` | One to four grounded observations, optional State A/B before-and-after data |
 | `GET /api/tts` | Available neural voices for the profile label |
 | `POST /api/tts` | Renders one reply as `audio/mpeg` (never stored) |
+
+### Emotional state transition (backend contract)
+
+The hackathon capability is implemented in the backend without changing the current
+UI. The browser can collect State A and State B later and send them to these endpoints.
+
+- State A: one of `sad`, `frustrated`, `anxious`, `lonely`, `overwhelmed`, `confused`,
+  `other`, plus intensity `1-10`.
+- State B: the same emotion/intensity fields plus optional `lighter`, `calmer`,
+  `more_hopeful`, `understood`, `same_as_before`.
+- Transition: `Improved`, `Maintained`, `Worsened` or `Uncertain`. The rules never
+  call a higher final intensity improved, and `same_as_before` cannot become success.
+- `/api/reflect` accepts `state_a` and `state_b` and adds `emotional_transition` and
+  a grounded `before_after` object with:
+  - `what_i_heard`
+  - `what_might_be_underneath`
+  - `what_you_understand_now`
+
+The state is still browser-held and stateless on the server. No conversation or
+emotional score is persisted.
 
 **Voice in:** browser `SpeechRecognition`. **Voice out:** neural TTS from the server.
 Edge's `en-IN` and `hi-IN` voices are the free, keyless default, led by the warmer
