@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=36";
-import * as api from "./api.js?v=36";
-import { localRespond, localReflect, topicOf } from "./fallback.js?v=36";
+} from "./store.js?v=37";
+import * as api from "./api.js?v=37";
+import { localRespond, localReflect, topicOf } from "./fallback.js?v=37";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=36";
+} from "./voice.js?v=37";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -1147,18 +1147,18 @@ function startTimer() {
     if (atStart) {
       // Silence is not failure. First space, then a spoken nudge, then broad
       // doors, then three concrete angles and an exit. Never a loop.
-      if (quiet >= 55 && state.silenceStage < 4) {
+      if (quiet >= 32 && state.silenceStage < 4) {
         state.silenceStage = 4;
         setPhase(PHASES.SILENCE_NUDGE);
-        $("#live-hint").textContent = "We can follow one of these, or leave it here.";
+        $("#live-hint").textContent = "No rush. This is yours to choose.";
         const topic = (state.conversation && state.conversation.active_topic) || "general";
         showCaseChoices(topic);
-      } else if (quiet >= 34 && state.silenceStage < 3) {
+      } else if (quiet >= 20 && state.silenceStage < 3) {
         state.silenceStage = 3;
         setPhase(PHASES.SILENCE_NUDGE);
         $("#live-hint").textContent = "No rush. Or pick a place to start.";
         showStartCategories();
-      } else if (quiet >= 20 && state.silenceStage < 2) {
+      } else if (quiet >= 14 && state.silenceStage < 2) {
         state.silenceStage = 2;
         setPhase(PHASES.SILENCE_NUDGE);
         $("#live-hint").textContent = "Sometimes it's difficult to know where to begin. That's okay.";
@@ -2691,7 +2691,7 @@ function init() {
   document.addEventListener("keydown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=36").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=37").catch(() => {});
   }
 
   if (state.lock.enabled) {
