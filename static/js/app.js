@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=39";
-import * as api from "./api.js?v=39";
-import { localRespond, localReflect, topicOf } from "./fallback.js?v=39";
+} from "./store.js?v=40";
+import * as api from "./api.js?v=40";
+import { localRespond, localReflect, topicOf } from "./fallback.js?v=40";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=39";
+} from "./voice.js?v=40";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -1179,16 +1179,23 @@ function startTimer() {
     }
 
     // During a drill, silence is part of thinking. Keep the question count,
-    // and only much later show the quiet exit. Never show topic lists here.
+    // and still offer a way forward, another angle, or an exit.
     if (state.conversation && state.conversation.drill) {
       const count = Math.max(1, Math.min(7, Number(state.conversation.why_count) || 1));
-      if (quiet >= 12 && state.hintLevel < 1) {
-        state.hintLevel = 1;
+      const topic = state.conversation.active_topic || "general";
+      if (quiet >= 12 && state.followupLevel < 1) {
+        state.followupLevel = 1;
+        setPhase(PHASES.SILENCE_NUDGE);
         $("#live-hint").textContent = `Question ${count} of 7. Take your time.`;
+        showCaseChoices(
+          topic,
+          "Take your time. Ask for another question, choose an angle, or leave it here."
+        );
       }
       if (quiet >= 90 && state.hintLevel < 3) {
         state.hintLevel = 3;
         $("#live-hint").textContent = "We can stop here whenever you're ready.";
+        hideNudges();
         $("#btn-end-gentle").hidden = false;
       }
       return;
@@ -2727,7 +2734,7 @@ function init() {
   document.addEventListener("keydown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=39").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=40").catch(() => {});
   }
 
   if (state.lock.enabled) {

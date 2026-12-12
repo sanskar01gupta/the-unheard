@@ -265,6 +265,7 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(result["action"], "drill")
         self.assertEqual(result["conversation"]["why_count"], 2)
         self.assertIn(engine.WHY_QUESTIONS[1], result["reply"])
+        self.assertIn("cases", result)
 
     def test_starter_category_opens_one_question(self):
         result = engine.respond(

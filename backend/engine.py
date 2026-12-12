@@ -1507,7 +1507,12 @@ def _handle_control(
                 )
             state["why_count"] = next_count
             state["phase"] = "exploration"
-            return _out(WHY_QUESTIONS[next_count - 1], state, action="drill")
+            return _out(
+                WHY_QUESTIONS[next_count - 1],
+                state,
+                action="drill",
+                cases=_cases_for(topic),
+            )
 
         if topic == "general":
             state["phase"] = "exploration"
@@ -1559,7 +1564,7 @@ def _handle_control(
         state["phase"] = "exploration"
         lead = f"Okay. Let's stay with {case_label.lower()}. " if case_label else "Okay. Let's stay with this. "
         reply = lead + WHY_QUESTIONS[0]
-        return _out(reply, state, action="drill")
+        return _out(reply, state, action="drill", cases=_cases_for(topic))
 
     return _out(
         "I'm here. Say it however it comes out.",
