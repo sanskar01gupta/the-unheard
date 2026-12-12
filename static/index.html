@@ -20,8 +20,8 @@
       window.dispatchEvent(new Event("unheard:install-ready"));
     });
   </script>
-  <link rel="stylesheet" href="/static/css/tokens.css?v=35" />
-  <link rel="stylesheet" href="/static/css/app.css?v=35" />
+  <link rel="stylesheet" href="/static/css/tokens.css?v=36" />
+  <link rel="stylesheet" href="/static/css/app.css?v=36" />
 </head>
 <body data-screen="s-welcome">
   <div class="ambient" aria-hidden="true"></div>
@@ -229,6 +229,7 @@
       </div>
 
       <div class="stack-end">
+        <button class="btn btn--primary" id="btn-reflect-continue" hidden>Continue this conversation</button>
         <button class="btn btn--primary" id="btn-reflect-save">Save this reflection</button>
         <button class="btn btn--ghost" id="btn-reflect-later">Keep a thought for another day</button>
         <button class="text-btn text-btn--center" id="btn-reflect-discard">Leave it here</button>
@@ -404,6 +405,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/app.js?v=35"></script>
+  <script type="module" src="/static/js/app.js?v=36"></script>
 </body>
 </html>

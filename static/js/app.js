@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=35";
-import * as api from "./api.js?v=35";
-import { localRespond, localReflect, topicOf } from "./fallback.js?v=35";
+} from "./store.js?v=36";
+import * as api from "./api.js?v=36";
+import { localRespond, localReflect, topicOf } from "./fallback.js?v=36";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=35";
+} from "./voice.js?v=36";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -39,6 +39,7 @@ const state = {
   speaking: false,
   wantListen: false,
   readingSaved: false,
+  resumeSessionId: null,
   timerId: null,
   liveSince: 0,
   lastSpeech: 0,
@@ -763,9 +764,67 @@ function deleteSession(session) {
 
 function openSaved(session) {
   state.readingSaved = true;
-  state.draft = { title: session.title, lines: session.lines, date: session.date };
+  state.draft = { ...session };
   renderReflection(state.draft, true);
   show("s-reflection");
+}
+
+function resumeConversationState(resume) {
+  if (!resume || typeof resume !== "object") return null;
+  const active = typeof resume.active_topic === "string" ? resume.active_topic : "";
+  const pending = Array.isArray(resume.pending_topics)
+    ? resume.pending_topics.filter(Boolean).slice(0, 6)
+    : [];
+  if (!active && !pending.length) return null;
+  return {
+    phase: "exploration",
+    active_topic: active,
+    pending_topics: pending,
+    explored_topics: Array.isArray(resume.explored_topics)
+      ? resume.explored_topics.filter(Boolean).slice(0, 8)
+      : [],
+    depth: Math.min(Number(resume.depth) || 0, 2),
+    why_count: 0,
+    drill: false,
+    drill_case: "",
+    close_offered: false,
+    emotion: typeof resume.emotion === "string" ? resume.emotion : "",
+    clarify: false,
+    followup: true,
+    pause_offered: false,
+    escalations: 0,
+  };
+}
+
+function continuationOpener(saved) {
+  const resume = saved && saved.resume ? saved.resume : {};
+  const focus = resume.active_label
+    || (resume.active_topic ? topicLabelFor(resume.active_topic) : "");
+  if (focus) {
+    return `We can pick up where we left off. ${displayLabel(focus)} was still on your mind last time. What has changed since then?`;
+  }
+  return "We can pick up where we left off. What has stayed with you since then?";
+}
+
+function continueSavedConversation() {
+  const saved = state.draft;
+  if (!saved) return;
+  const resume = saved.resume || null;
+  startConversation();
+  state.resumeSessionId = saved.id ?? null;
+  if (resume && resume.topic_labels) {
+    state.topicLabels = { ...state.topicLabels, ...resume.topic_labels };
+  }
+  state.conversation = resumeConversationState(resume);
+  state.history = [];
+  state.turn = 0;
+  state.hasSpoken = false;
+  $("#live-thread").innerHTML = "";
+  const opener = continuationOpener(saved);
+  addTurn("ai", opener);
+  state.history.push({ role: "assistant", content: opener });
+  $("#live-hint").textContent = "Picking up where we left off.";
+  toast("Continuing your saved conversation.");
 }
 
 /* ---------------- conversation ---------------- */
@@ -2011,6 +2070,7 @@ function startConversation() {
   state.listenHold = false;
   state.phase = PHASES.READY;
   state.conversation = null;
+  state.resumeSessionId = null;
   state.caseChoices = [];
   state.mapTopics = [];
   state.mapMode = "inventory";
@@ -2168,23 +2228,52 @@ function renderReflection(data, readOnly) {
     list.appendChild(door);
   }
 
-  $("#btn-reflect-save").textContent = readOnly ? "Close" : "Save this reflection";
-  $("#btn-reflect-save").hidden = quiet && !readOnly;
+  const save = $("#btn-reflect-save");
+  save.textContent = readOnly ? "Close" : "Save this reflection";
+  save.hidden = quiet && !readOnly;
+  save.classList.toggle("btn--primary", !readOnly);
+  save.classList.toggle("btn--ghost", readOnly);
+  $("#btn-reflect-continue").hidden = !readOnly;
   $("#btn-reflect-later").hidden = readOnly || quiet;
   $("#btn-reflect-discard").hidden = readOnly;
   $("#btn-reflect-discard").textContent = quiet && !readOnly ? "Leave it here" : "Let it go";
 }
 
+function resumeContext() {
+  const convo = state.conversation || {};
+  const active = convo.active_topic || "";
+  return {
+    active_topic: active,
+    active_label: active ? topicLabelFor(active) : "",
+    pending_topics: Array.isArray(convo.pending_topics) ? convo.pending_topics.slice(0, 6) : [],
+    explored_topics: Array.isArray(convo.explored_topics) ? convo.explored_topics.slice(0, 8) : [],
+    depth: Math.min(Number(convo.depth) || 0, 2),
+    emotion: convo.emotion || "",
+    topic_labels: { ...state.topicLabels },
+  };
+}
+
 function persistSession() {
   if (!state.draft) return;
-  state.sessions.unshift({
-    id: Date.now(),
+  const now = new Date().toISOString();
+  const id = state.resumeSessionId ?? Date.now();
+  const entry = {
+    id,
     title: state.draft.title,
     lines: state.draft.lines,
-    date: new Date().toISOString(),
-  });
+    date: now,
+    updatedAt: now,
+    resume: resumeContext(),
+  };
+
+  const existing = state.resumeSessionId != null
+    ? state.sessions.findIndex((item) => item.id === state.resumeSessionId)
+    : -1;
+  if (existing >= 0) state.sessions.splice(existing, 1);
+  state.sessions.unshift(entry);
   persistProfile();
   state.draft = null;
+  state.resumeSessionId = null;
 }
 
 function onReflectSave() {
@@ -2569,6 +2658,7 @@ function wire() {
     sendToAI(value);
   });
 
+  $("#btn-reflect-continue").addEventListener("click", continueSavedConversation);
   $("#btn-reflect-save").addEventListener("click", onReflectSave);
   $("#btn-reflect-later").addEventListener("click", onReflectLater);
   $("#btn-reflect-discard").addEventListener("click", onReflectDiscard);
@@ -2601,7 +2691,7 @@ function init() {
   document.addEventListener("keydown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=35").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=36").catch(() => {});
   }
 
   if (state.lock.enabled) {

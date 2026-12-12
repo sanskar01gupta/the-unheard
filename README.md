@@ -22,9 +22,11 @@ what it heard, and helps the person articulate what they have not been able to s
    empathetic reply spoken back, and a gentle pause when you go quiet.
 5. **Reflection** — one to four grounded observations, which you can keep or let go.
 
-Kept reflections are stored locally in the browser. The transcript itself is not
-saved: it lives in memory for the session and is sent with each turn to the local
-API so the companion can follow the thread. The server does not store it.
+Kept reflections are stored locally in the browser. A saved reflection also keeps a
+small topic context (active and parked subjects, depth and emotional tone) so it can
+be continued later; the raw transcript is not saved. The transcript lives in memory
+for the session and is sent with each turn to the local API so the companion can
+follow the thread. The server does not store it.
 
 ### Conversation lifecycle
 
@@ -208,12 +210,13 @@ fallback appears automatically when speech recognition is unavailable or the
 microphone is blocked.
 
 **Storage:** the transcript lives in browser memory for the session. Saved reflections
-(and notes, history and an optional PIN) live in `localStorage` on the device. There
-is no database and no server-side conversation history. The server receives the
-current request, builds a reply and returns it; it keeps no copy. When neural voice is
-used, the reply text is sent to Edge or Deepgram only to render that one clip. No raw
-audio is recorded or stored by the app. The browser's own speech recognition may send
-audio to its speech service — that part belongs to the browser, not to The Unheard.
+(and notes, history, a compact continuation context and an optional PIN) live in
+`localStorage` on the device. There is no database and no server-side conversation
+history. The server receives the current request, builds a reply and returns it; it
+keeps no copy. When neural voice is used, the reply text is sent to Edge or Deepgram
+only to render that one clip. No raw audio is recorded or stored by the app. The
+browser's own speech recognition may send audio to its speech service — that part
+belongs to the browser, not to The Unheard.
 
 **Tests:** the lifecycle, safety and API contracts run without a key or network:
 
