@@ -1856,10 +1856,31 @@ def reflect(
             scores[key] += int(item.get("score") or 1)
 
     found = sorted(order, key=lambda key: (-scores.get(key, 0), order.index(key)))[:4]
-    labels = [topic_label(key) for key in found]
+
+    # What was opened is not the same as what was mentioned. Keep parked
+    # subjects separate so the note never claims they were explored.
+    state = conversation if isinstance(conversation, dict) else {}
+    active = _clean_topic(state.get("active_topic"))
+    explored: List[str] = []
+    for key in state.get("explored_topics") or []:
+        clean = _clean_topic(key)
+        if clean and clean != "general" and clean not in explored:
+            explored.append(clean)
+    if active and active != "general" and active not in explored:
+        explored.append(active)
+
+    pending: List[str] = []
+    for key in state.get("pending_topics") or []:
+        clean = _clean_topic(key)
+        if clean and clean != "general" and clean != active and clean not in pending:
+            pending.append(clean)
+
+    summary_keys = explored or found
+    title_key = active if active and active != "general" else (summary_keys[0] if summary_keys else "")
+    labels = [topic_label(key) for key in summary_keys]
     if labels:
-        phrase = _label_list(found)
-        title = "About " + labels[0]
+        phrase = _label_list(summary_keys)
+        title = "About " + topic_label(title_key)
     else:
         phrase = "what's been on your mind"
         title = "A conversation"
@@ -1871,28 +1892,28 @@ def reflect(
 
     lines: List[str] = []
     if labels:
-        lines.append(f"You spoke about {phrase}.")
+        lines.append(
+            f"You spoke about {phrase}{' today' if explored else ''}."
+        )
     if len(WORD_RE.findall(longest)) >= 5:
         lines.append(f'The part that seemed heaviest: "{_snippet(longest)}"')
     if emotion and emotion in EMOTION_LINES:
         lines.append(EMOTION_LINES[emotion])
-    if len(user_msgs) > 1 or len(lines) < 2:
+    # Only name parked subjects that were not already the summary. This avoids
+    # saying "you spoke about family, future and work" and then repeating them.
+    parked_keys = [key for key in pending if key not in summary_keys]
+    if parked_keys:
+        plural = len(parked_keys) > 1
+        parked = _label_list(parked_keys)
+        parked = parked[:1].upper() + parked[1:]
+        lines.append(
+            f"{parked} {'are' if plural else 'is'} still there. "
+            f"{'They' if plural else 'It'} can wait for another conversation."
+        )
+    if len(lines) < 4:
         lines.append(
             f"One thing still open: {_pick(REFLECT_QUESTIONS, seed)}. "
             "No need to solve it today."
-        )
-
-    pending = []
-    if isinstance(conversation, dict):
-        for key in conversation.get("pending_topics") or []:
-            clean = _clean_topic(key)
-            if clean and clean != "general" and clean not in pending:
-                pending.append(clean)
-    if pending:
-        plural = len(pending) > 1
-        lines.append(
-            f"{_label_list(pending)} {'are' if plural else 'is'} still there. "
-            f"{'They' if plural else 'It'} can wait for another conversation."
         )
 
     # A list, not a report. Deduplicate and never exceed four observations.

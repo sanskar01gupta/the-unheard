@@ -265,6 +265,24 @@ class EndingTests(unittest.TestCase):
         self.assertGreaterEqual(len(data["lines"]), 1)
         self.assertLessEqual(len(data["lines"]), 4)
         self.assertTrue(any("family" in line.lower() for line in data["lines"]))
+        self.assertIn("family", [label.lower() for label in data["remaining_topics"]])
+        self.assertTrue(any("work" in line.lower() for line in data["lines"]))
+
+    def test_mentioned_but_unopened_subjects_are_not_repeated(self):
+        data = engine.reflect(
+            profile={},
+            history=history(
+                ("user", "Work is heavy, my family needs me, and I am worried about the future."),
+                ("assistant", "That is a lot at once."),
+            ),
+            conversation={
+                "active_topic": "",
+                "pending_topics": ["work", "family", "future"],
+                "explored_topics": [],
+            },
+        )
+        self.assertFalse(any("still there" in line for line in data["lines"]))
+        self.assertEqual(len(data["lines"]), 4)
 
     def test_safety_reflection_keeps_helplines(self):
         data = engine.reflect(

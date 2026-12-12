@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=31";
-import * as api from "./api.js?v=31";
-import { localRespond, localReflect, topicOf } from "./fallback.js?v=31";
+} from "./store.js?v=32";
+import * as api from "./api.js?v=32";
+import { localRespond, localReflect, topicOf } from "./fallback.js?v=32";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=31";
+} from "./voice.js?v=32";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -820,10 +820,15 @@ function addTurn(role, text) {
 
 /* ----- topic map (review, order, choose) ----- */
 
+function displayLabel(text) {
+  const clean = String(text || "").trim();
+  return clean ? clean[0].toUpperCase() + clean.slice(1) : clean;
+}
+
 function topicLabelFor(key) {
-  if (state.topicLabels[key]) return state.topicLabels[key];
+  if (state.topicLabels[key]) return displayLabel(state.topicLabels[key]);
   const found = state.mapTopics.find((item) => item.key === key);
-  return found ? found.label : key;
+  return found ? displayLabel(found.label) : displayLabel(key);
 }
 
 function hideTopicMap() {
@@ -869,7 +874,7 @@ function renderTopicMap(topics, mode = "inventory") {
     const key = item && item.key;
     if (!key || key === "general" || seen.has(key)) return;
     seen.add(key);
-    rows.push({ key, label: item.label || topicLabelFor(key) });
+    rows.push({ key, label: displayLabel(item.label || topicLabelFor(key)) });
   });
   if (!rows.length || (rows.length < 2 && mode !== "parked")) {
     hideTopicMap();
@@ -1853,7 +1858,7 @@ async function sendToAI(text, options = {}) {
     topics.forEach((item) => {
       if (item && item.key && item.key !== "general" && !seen.has(item.key)) {
         seen.add(item.key);
-        rows.push({ key: item.key, label: item.label || topicLabelFor(item.key) });
+        rows.push({ key: item.key, label: displayLabel(item.label || topicLabelFor(item.key)) });
       }
     });
     pending.forEach((key) => {
@@ -2325,6 +2330,7 @@ function wire() {
   });
   $("#btn-lock-cancel").addEventListener("click", closeLockSheet);
   $("#lock-sheet-backdrop").addEventListener("click", closeLockSheet);
+  $("#lock-setup-form").addEventListener("submit", (event) => event.preventDefault());
   $("#btn-lock-save").addEventListener("click", saveLockPin);
   $("#lock-pin").addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
@@ -2443,6 +2449,12 @@ function wire() {
     const input = $("#in-text");
     const value = input.value.trim();
     if (!value) return;
+    // Keep the typed words if a reply or topic choice is still settling. The
+    // person should never lose a sentence because they were quick.
+    if (state.responding) {
+      setStatus("One moment…");
+      return;
+    }
     input.value = "";
     sendToAI(value);
   });
@@ -2478,7 +2490,7 @@ function init() {
   document.addEventListener("keydown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=31").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=32").catch(() => {});
   }
 
   if (state.lock.enabled) {

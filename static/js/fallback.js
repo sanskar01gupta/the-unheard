@@ -575,28 +575,45 @@ export function localReflect(history = [], conversation = null) {
       if (!keys.includes(item.key)) keys.push(item.key);
     });
   });
-  const labels = keys.map((key) => TOPIC_LABELS[key] || key);
+
+  const state = conversation && typeof conversation === "object" ? conversation : {};
+  const active = TOPIC_LABELS[state.active_topic] ? state.active_topic : "";
+  const explored = [];
+  (Array.isArray(state.explored_topics) ? state.explored_topics : []).forEach((key) => {
+    if (TOPIC_LABELS[key] && !explored.includes(key)) explored.push(key);
+  });
+  if (active && !explored.includes(active)) explored.push(active);
+  const pending = (Array.isArray(state.pending_topics) ? state.pending_topics : [])
+    .filter((key) => TOPIC_LABELS[key] && key !== active && key !== "general");
+  const summary = explored.length ? explored : keys;
+  const summaryLabels = summary.map((key) => TOPIC_LABELS[key] || key);
+
   const longest = userMessages.reduce((best, text) => (text.length > best.length ? text : best), "");
   const lines = [];
-  if (labels.length) lines.push(`You spoke about ${labelList(keys)}.`);
+  if (summaryLabels.length) {
+    lines.push(`You spoke about ${labelList(summary)}${explored.length ? " today" : ""}.`);
+  }
   if (longest.split(/\s+/).length >= 5) {
     lines.push(`The part that seemed heaviest: "${longest.length > 110 ? `${longest.slice(0, 107)}...` : longest}"`);
   }
-  lines.push("One thing still open: what you would say if no one was watching. No need to solve it today.");
-  const pending = (
-    conversation && Array.isArray(conversation.pending_topics) ? conversation.pending_topics : []
-  ).filter((key) => TOPIC_LABELS[key]);
-  if (pending.length) {
+  const parkedKeys = pending.filter((key) => !summary.includes(key));
+  if (parkedKeys.length) {
+    const parked = labelList(parkedKeys);
     lines.push(
-      `${labelList(pending)} ${pending.length > 1 ? "are" : "is"} still there. ` +
-      `${pending.length > 1 ? "They" : "It"} can wait for another conversation.`
+      `${parked.charAt(0).toUpperCase()}${parked.slice(1)} ${parkedKeys.length > 1 ? "are" : "is"} still there. ` +
+      `${parkedKeys.length > 1 ? "They" : "It"} can wait for another conversation.`
     );
+  }
+  if (lines.length < 4) {
+    lines.push("One thing still open: what you would say if no one was watching. No need to solve it today.");
   }
 
   return {
-    title: keys.length ? `About ${labels[0]}` : "A conversation",
+    title: summaryLabels.length
+      ? `About ${TOPIC_LABELS[active] || summaryLabels[0]}`
+      : "A conversation",
     lines: lines.slice(0, 4),
-    topics: labels,
+    topics: summaryLabels,
     remaining_topics: pending.map((key) => TOPIC_LABELS[key]),
     mode: "local",
   };

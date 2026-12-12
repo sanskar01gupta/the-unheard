@@ -64,6 +64,8 @@ model can never override the structural flow or the helplines.
 
 ---
 
+For a short, repeatable VC walkthrough, see [DEMO.md](DEMO.md).
+
 ## Run it
 
 ### With Docker (the submission path)

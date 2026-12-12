@@ -8,9 +8,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>The Unheard</title>
+  <link rel="icon" type="image/png" href="/static/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="stylesheet" href="/static/css/tokens.css?v=31" />
-  <link rel="stylesheet" href="/static/css/app.css?v=31" />
+  <link rel="stylesheet" href="/static/css/tokens.css?v=32" />
+  <link rel="stylesheet" href="/static/css/app.css?v=32" />
 </head>
 <body data-screen="s-welcome">
   <div class="ambient" aria-hidden="true"></div>
@@ -379,8 +381,10 @@
       <div class="sheet-grip" aria-hidden="true"></div>
       <h2 id="lock-sheet-title">Set an app lock</h2>
       <p class="fine" id="lock-sheet-copy">Choose a 4-digit PIN. You&rsquo;ll need it each time you open The Unheard.</p>
-      <input class="pin-input" id="lock-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="New 4-digit PIN" aria-label="New 4-digit PIN" />
-      <input class="pin-input" id="lock-pin-confirm" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Confirm PIN" aria-label="Confirm 4-digit PIN" />
+      <form class="pin-form" id="lock-setup-form" novalidate>
+        <input class="pin-input" id="lock-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="New 4-digit PIN" aria-label="New 4-digit PIN" />
+        <input class="pin-input" id="lock-pin-confirm" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Confirm PIN" aria-label="Confirm 4-digit PIN" />
+      </form>
       <p class="lock-error" id="lock-sheet-error" role="alert" hidden></p>
       <div class="sheet-actions">
         <button class="btn btn--ghost btn--sm" id="btn-lock-cancel">Cancel</button>
@@ -391,6 +395,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/app.js?v=31"></script>
+  <script type="module" src="/static/js/app.js?v=32"></script>
 </body>
 </html>

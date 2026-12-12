@@ -337,6 +337,12 @@ h2 { font-size: var(--text-xl); }
   margin-top: 6px;
 }
 
+.pin-form {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+}
+
 .pin-input {
   appearance: none;
   width: 100%;
