@@ -12,3 +12,5 @@ submission/
 .playwright-cli/
 ui-welcome.png
 ui-review/
+.vercel/
+.env.local
