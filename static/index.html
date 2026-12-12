@@ -5,14 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0A0816" />
   <meta name="description" content="A private space to slow down, speak freely, and hear your own thoughts." />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="The Unheard" />
   <title>The Unheard</title>
   <link rel="icon" type="image/png" href="/static/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="/static/icons/icon-192.png" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="stylesheet" href="/static/css/tokens.css?v=34" />
-  <link rel="stylesheet" href="/static/css/app.css?v=34" />
+  <script>
+    window.addEventListener("beforeinstallprompt", function (event) {
+      event.preventDefault();
+      window.__unheardInstallPrompt = event;
+      window.dispatchEvent(new Event("unheard:install-ready"));
+    });
+  </script>
+  <link rel="stylesheet" href="/static/css/tokens.css?v=35" />
+  <link rel="stylesheet" href="/static/css/app.css?v=35" />
 </head>
 <body data-screen="s-welcome">
   <div class="ambient" aria-hidden="true"></div>
@@ -311,7 +320,7 @@
         <h2 class="panel-title">Install</h2>
         <p class="fine">Add The Unheard to your home screen so it opens like an app, without the browser around it.</p>
         <button class="btn btn--ghost btn--sm btn--full" id="btn-install">Install app</button>
-        <p class="fine" id="install-note">On iPhone: Share &rarr; Add to Home Screen.</p>
+        <p class="fine" id="install-note">Android: Chrome menu &rarr; Install app. iPhone: Share &rarr; Add to Home Screen.</p>
       </div>
 
       <div class="panel">
@@ -395,6 +404,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/app.js?v=34"></script>
+  <script type="module" src="/static/js/app.js?v=35"></script>
 </body>
 </html>

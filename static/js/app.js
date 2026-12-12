@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=34";
-import * as api from "./api.js?v=34";
-import { localRespond, localReflect, topicOf } from "./fallback.js?v=34";
+} from "./store.js?v=35";
+import * as api from "./api.js?v=35";
+import { localRespond, localReflect, topicOf } from "./fallback.js?v=35";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=34";
+} from "./voice.js?v=35";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -2249,20 +2249,108 @@ function toggleMute() {
 
 /* ---------------- install ---------------- */
 
-let deferredInstall = null;
+let deferredInstall = window.__unheardInstallPrompt || null;
+
+function isStandaloneApp() {
+  return (
+    window.matchMedia?.("(display-mode: standalone)")?.matches ||
+    window.navigator.standalone === true
+  );
+}
+
+function installPlatform() {
+  const ua = navigator.userAgent || "";
+  if (/Android/i.test(ua)) return "android";
+  if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
+  return "desktop";
+}
+
+function updateInstallUI() {
+  const button = $("#btn-install");
+  const note = $("#install-note");
+  if (!button || !note) return;
+
+  if (isStandaloneApp()) {
+    button.hidden = true;
+    note.textContent = "The Unheard is installed on this device.";
+    return;
+  }
+
+  button.hidden = false;
+  const platform = installPlatform();
+
+  if (platform === "ios") {
+    button.textContent = "How to install";
+    note.textContent = "On iPhone: Share → Add to Home Screen.";
+    return;
+  }
+
+  if (platform === "android") {
+    if (deferredInstall) {
+      button.textContent = "Install app";
+      note.textContent =
+        "Install The Unheard for quicker access from your home screen.";
+    } else {
+      button.textContent = "How to install";
+      note.textContent =
+        "In Chrome, open the ⋮ menu and choose Add to Home screen.";
+    }
+    return;
+  }
+
+  button.textContent = deferredInstall ? "Install app" : "How to install";
+  note.textContent = deferredInstall
+    ? "Install The Unheard as an app from your browser."
+    : "Use your browser's Install app option to add The Unheard.";
+}
 
 window.addEventListener("beforeinstallprompt", (event) => {
   event.preventDefault();
+  window.__unheardInstallPrompt = event;
   deferredInstall = event;
+  updateInstallUI();
+});
+
+window.addEventListener("unheard:install-ready", () => {
+  deferredInstall = window.__unheardInstallPrompt || deferredInstall;
+  updateInstallUI();
+});
+
+window.addEventListener("appinstalled", () => {
+  deferredInstall = null;
+  window.__unheardInstallPrompt = null;
+  updateInstallUI();
+  toast("The Unheard is installed. It is on your home screen.");
 });
 
 async function installApp() {
-  if (deferredInstall) {
-    deferredInstall.prompt();
+  const prompt = deferredInstall || window.__unheardInstallPrompt;
+  if (prompt) {
     deferredInstall = null;
+    window.__unheardInstallPrompt = null;
+    try {
+      prompt.prompt();
+      const choice = await prompt.userChoice;
+      if (choice && choice.outcome === "accepted") {
+        toast("Installing The Unheard…");
+      } else {
+        toast("No problem. You can install it later from the browser menu.");
+      }
+    } catch {
+      toast("Open your browser menu and choose 'Add to Home screen' or 'Install app'.", 5200);
+    }
+    updateInstallUI();
     return;
   }
-  toast("Open your browser menu and choose 'Add to Home screen' or 'Install app'.", 5200);
+
+  const platform = installPlatform();
+  if (platform === "android") {
+    toast("In Chrome, tap the ⋮ menu and choose 'Add to Home screen'.", 5200);
+  } else if (platform === "ios") {
+    toast("In Safari, tap Share, then 'Add to Home Screen'.", 5200);
+  } else {
+    toast("Open your browser menu and choose 'Install app' or 'Add to Home screen'.", 5200);
+  }
 }
 
 /* ---------------- delete ---------------- */
@@ -2492,6 +2580,7 @@ function wire() {
 
   $("#btn-install").addEventListener("click", installApp);
   $("#btn-delete-data").addEventListener("click", deleteEverything);
+  updateInstallUI();
 }
 
 /* ---------------- boot ---------------- */
@@ -2512,7 +2601,7 @@ function init() {
   document.addEventListener("keydown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=34").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=35").catch(() => {});
   }
 
   if (state.lock.enabled) {
