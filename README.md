@@ -176,9 +176,12 @@ the-unheard/
 Edge's `en-IN` and `hi-IN` voices are the free, keyless default, led by the warmer
 `en-IN-NeerjaExpressiveNeural` for female. When `DEEPGRAM_API_KEY` is set, English
 uses the more human Aura-2 voices (`aura-2-orion-en` / `aura-2-vesta-en`); Hindi always
-stays on Edge. If both providers fail, the app falls back to the browser's own
-`SpeechSynthesis`, so a reply is never silently lost. A text input fallback appears
-automatically when speech recognition is unavailable or the microphone is blocked.
+stays on Edge. The first neural provider that works is locked per language for the
+session, and Deepgram reuses one pooled connection, so a slow moment cannot silently
+change the voice on the next sentence. If both providers fail, the app falls back to
+the browser's own `SpeechSynthesis`, so a reply is never silently lost. A text input
+fallback appears automatically when speech recognition is unavailable or the
+microphone is blocked.
 
 **Storage:** the transcript lives in browser memory for the session. Saved reflections
 (and notes, history and an optional PIN) live in `localStorage` on the device. There

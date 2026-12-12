@@ -197,6 +197,13 @@ let ttsMeta = null;
 let ttsMetaRequested = false;
 let ttsFailures = 0;
 let ttsDisabledUntil = 0;
+// Once a language has a neural provider, stay on it for the session. The
+// server uses this to avoid changing voice when a provider has a slow moment.
+const ttsProviderLocks = { en: "", hi: "" };
+
+function ttsFamily(lang) {
+  return (lang || "en").toLowerCase().startsWith("hi") ? "hi" : "en";
+}
 
 function getAudioElement() {
   if (!audioElement) {
@@ -282,11 +289,14 @@ function serverVoiceName(lang, gender) {
   return (gender === "female" ? set.female : set.male) || "";
 }
 
-async function fetchServerVoice(text, lang, gender, signal) {
+async function fetchServerVoice(text, lang, gender, signal, preferred) {
+  const body = { text, lang, gender };
+  if (preferred) body.provider = preferred;
+
   const response = await fetch("/api/tts", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, lang, gender }),
+    body: JSON.stringify(body),
     signal,
   });
 
@@ -294,7 +304,12 @@ async function fetchServerVoice(text, lang, gender, signal) {
   const type = (response.headers.get("Content-Type") || "").toLowerCase();
   if (!type.startsWith("audio/")) return null;
   const blob = await response.blob();
-  return blob.size ? blob : null;
+  if (!blob.size) return null;
+  return {
+    blob,
+    provider: (response.headers.get("X-TTS-Provider") || "").toLowerCase(),
+    voice: response.headers.get("X-TTS-Voice") || "",
+  };
 }
 
 function playServerVoice(blob, token) {
@@ -700,6 +715,8 @@ export async function speak(text, { lang = "en-IN", gender = "male" } = {}) {
   // Prefer the server's neural voice. If it is slow, unavailable or blocked,
   // the browser voice below keeps the conversation working.
   let blob = null;
+  const family = ttsFamily(lang);
+  const preferred = ttsProviderLocks[family];
   const canTryServer = Date.now() >= ttsDisabledUntil;
 
   if (canTryServer) {
@@ -708,7 +725,17 @@ export async function speak(text, { lang = "en-IN", gender = "male" } = {}) {
       ttsAbort = controller;
       const timer = setTimeout(() => controller.abort(), TTS_TIMEOUT_MS);
       try {
-        blob = await fetchServerVoice(text, lang, gender, controller.signal);
+        const fetched = await fetchServerVoice(
+          text,
+          lang,
+          gender,
+          controller.signal,
+          preferred
+        );
+        if (fetched) {
+          blob = fetched.blob;
+          if (fetched.provider) ttsProviderLocks[family] = fetched.provider;
+        }
       } finally {
         clearTimeout(timer);
         if (ttsAbort === controller) ttsAbort = null;
@@ -724,12 +751,13 @@ export async function speak(text, { lang = "en-IN", gender = "male" } = {}) {
     ttsFailures = 0;
     ttsDisabledUntil = 0;
   } else if (canTryServer) {
-    // Repeated failures mean this deployment has no neural voice. Stop making
-    // every reply wait, and retry quietly after a couple of minutes.
+    // A single provider hiccup should not exile the session to the browser
+    // voice for two minutes. After three consecutive failures, pause briefly
+    // and then try the same neural provider again.
     ttsFailures += 1;
-    if (ttsFailures >= 2) {
+    if (ttsFailures >= 3) {
       ttsFailures = 0;
-      ttsDisabledUntil = Date.now() + 120000;
+      ttsDisabledUntil = Date.now() + 10000;
     }
   }
 

@@ -12,16 +12,21 @@ few seconds it takes to render, and the audio is returned straight to the browse
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
+import time
 from typing import Any, Dict, Optional, Tuple
+
+_LOGGER = logging.getLogger("unheard.tts")
 
 DEFAULT_EDGE_RATE = "-6%"
 DEFAULT_EDGE_PITCH = "-2Hz"
 DEFAULT_DEEPGRAM_SPEED = "0.95"
 PROVIDER_TIMEOUT = 6.0
-DEEPGRAM_TIMEOUT = 3.5
+DEEPGRAM_TIMEOUT = 6.0
 MAX_TEXT = 700
+_DEEPGRAM_CLIENT = None
 
 EDGE_VOICES: Dict[str, Dict[str, Tuple[str, str]]] = {
     "en": {
@@ -116,9 +121,38 @@ async def _edge(text: str, family: str, gender: str) -> Optional[Dict[str, Any]]
     return {"audio": bytes(audio), "media_type": "audio/mpeg", "voice": label}
 
 
-async def _deepgram(text: str, gender: str) -> Optional[Dict[str, Any]]:
+def _get_deepgram_client():
+    """One pooled client keeps TLS setup out of every reply.
+
+    A fresh connection per sentence was occasionally slower than the 3.5s
+    timeout, which made one reply fall back to Edge while the next one used
+    Deepgram. Reusing the connection keeps the voice stable across a session.
+    """
+    global _DEEPGRAM_CLIENT
     import httpx
 
+    if _DEEPGRAM_CLIENT is None or _DEEPGRAM_CLIENT.is_closed:
+        _DEEPGRAM_CLIENT = httpx.AsyncClient(
+            timeout=PROVIDER_TIMEOUT,
+            limits=httpx.Limits(max_keepalive_connections=4, max_connections=8),
+        )
+    return _DEEPGRAM_CLIENT
+
+
+async def _reset_deepgram_client() -> None:
+    """Drop a stale keep-alive connection before the one retry."""
+    global _DEEPGRAM_CLIENT
+    client = _DEEPGRAM_CLIENT
+    _DEEPGRAM_CLIENT = None
+    if client is None or client.is_closed:
+        return
+    try:
+        await client.aclose()
+    except Exception:
+        pass
+
+
+async def _deepgram(text: str, gender: str) -> Optional[Dict[str, Any]]:
     key = os.getenv("DEEPGRAM_API_KEY", "").strip()
     if not key:
         return None
@@ -133,18 +167,24 @@ async def _deepgram(text: str, gender: str) -> Optional[Dict[str, Any]]:
     if speed:
         params["speed"] = speed
 
-    async with httpx.AsyncClient(timeout=PROVIDER_TIMEOUT) as client:
-        response = await client.post(
-            "https://api.deepgram.com/v1/speak",
-            params=params,
-            headers={
-                "Authorization": f"Token {key}",
-                "Content-Type": "application/json",
-            },
-            json={"text": text},
-        )
+    client = _get_deepgram_client()
+    response = await client.post(
+        "https://api.deepgram.com/v1/speak",
+        params=params,
+        headers={
+            "Authorization": f"Token {key}",
+            "Content-Type": "application/json",
+        },
+        json={"text": text},
+        timeout=DEEPGRAM_TIMEOUT,
+    )
 
     if response.status_code != 200 or not response.content:
+        _LOGGER.warning(
+            "deepgram returned status=%s bytes=%s",
+            response.status_code,
+            len(response.content or b""),
+        )
         return None
     media_type = response.headers.get("content-type", "").split(";")[0].strip()
     if not media_type.startswith("audio/"):
@@ -159,9 +199,17 @@ async def _deepgram(text: str, gender: str) -> Optional[Dict[str, Any]]:
 
 
 async def synthesize(
-    text: str, lang: Optional[str] = None, gender: Optional[str] = None
+    text: str,
+    lang: Optional[str] = None,
+    gender: Optional[str] = None,
+    preferred: Optional[str] = None,
 ) -> Optional[Tuple[bytes, str, str, str]]:
-    """Return (audio, media_type, provider, voice_label) or None."""
+    """Return (audio, media_type, provider, voice_label) or None.
+
+    ``preferred`` comes from the browser after the first successful reply. It
+    keeps one session on one voice instead of silently changing provider between
+    sentences. If it is absent, the normal auto order applies.
+    """
     clean = _clean_text(text)
     if not clean:
         return None
@@ -169,29 +217,65 @@ async def synthesize(
     family = _family(clean)
     want = _gender(gender)
 
-    for provider in _providers():
+    available = _providers()
+    choice = (preferred or "").strip().lower()
+    if choice not in ("deepgram", "edge"):
+        choice = ""
+    # Hindi must always use Edge. A stale English preference cannot override it.
+    if choice == "deepgram" and family != "en":
+        choice = ""
+    if choice and choice not in available:
+        choice = ""
+
+    order = [choice] if choice else available
+    for provider in order:
         # Deepgram's English voices would mispronounce Devanagari.
         if provider == "deepgram" and family != "en":
             continue
-        try:
-            if provider == "edge":
-                result = await asyncio.wait_for(
-                    _edge(clean, family, want), timeout=PROVIDER_TIMEOUT
-                )
-            else:
-                result = await asyncio.wait_for(
-                    _deepgram(clean, want), timeout=DEEPGRAM_TIMEOUT
-                )
-        except Exception:
-            result = None
 
-        if result and result.get("audio"):
-            return (
-                result["audio"],
-                result.get("media_type", "audio/mpeg"),
-                provider,
-                result.get("voice", ""),
-            )
+        # A Deepgram timeout used to flip a single sentence to Edge. One retry
+        # over the pooled connection keeps the voice steady without a long wait.
+        attempts = 2 if provider == "deepgram" else 1
+        result = None
+        for attempt in range(attempts):
+            if attempt:
+                # A stale keep-alive socket fails almost instantly. Reset it and
+                # retry on a fresh connection. A real timeout is not retried,
+                # because that would push the reply past the browser's budget.
+                await _reset_deepgram_client()
+                await asyncio.sleep(0.15)
+
+            started = time.monotonic()
+            try:
+                if provider == "edge":
+                    result = await asyncio.wait_for(
+                        _edge(clean, family, want), timeout=PROVIDER_TIMEOUT
+                    )
+                else:
+                    result = await asyncio.wait_for(
+                        _deepgram(clean, want), timeout=DEEPGRAM_TIMEOUT
+                    )
+            except Exception as exc:
+                _LOGGER.warning(
+                    "tts %s attempt %s failed: %s: %s",
+                    provider,
+                    attempt + 1,
+                    type(exc).__name__,
+                    str(exc)[:180],
+                )
+                result = None
+
+            if result and result.get("audio"):
+                return (
+                    result["audio"],
+                    result.get("media_type", "audio/mpeg"),
+                    provider,
+                    result.get("voice", ""),
+                )
+
+            # Only a fast failure (stale socket, DNS blip) gets a second try.
+            if time.monotonic() - started > 1.8:
+                break
 
     return None
 

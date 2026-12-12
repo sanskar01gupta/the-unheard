@@ -66,6 +66,7 @@ class TTSRequest(BaseModel):
     text: str = Field(default="", max_length=1200)
     lang: Optional[str] = None
     gender: Optional[str] = "male"
+    provider: Optional[str] = None
 
 
 def _dump(model: BaseModel) -> Dict[str, Any]:
@@ -95,7 +96,12 @@ async def tts_info() -> Dict[str, Any]:
 
 @app.post("/api/tts")
 async def tts_speak(payload: TTSRequest):
-    result = await tts.synthesize(payload.text, payload.lang, payload.gender)
+    result = await tts.synthesize(
+        payload.text,
+        payload.lang,
+        payload.gender,
+        preferred=payload.provider,
+    )
     if not result:
         # The browser falls back to its own speech engine.
         return JSONResponse(
