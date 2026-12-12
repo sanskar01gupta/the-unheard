@@ -61,8 +61,8 @@ vercel --prod --scope masa15
 
 Vercel gives the app HTTPS, which the browser Web Speech API requires. Keep the
 DeepSeek variables unset unless you deliberately want the optional upgrade. Add
-`DEEPGRAM_API_KEY` in the project settings if you want the premium English voice;
-Edge and browser speech work without it.
+`DEEPGRAM_API_KEY` in the project settings if you want the warm, more human Aura-2
+voice for English; Edge Indian-English voices and browser speech work without it.
 
 ---
 
@@ -76,11 +76,14 @@ Edge and browser speech work without it.
 | `DEEPSEEK_API_KEY` | empty | Only read when `LLM_PROVIDER=deepseek` |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | Model name for the optional provider |
 | `TTS_PROVIDER` | `auto` | `auto`, `edge`, `deepgram` or `none` (browser speech only) |
-| `DEEPGRAM_API_KEY` | empty | Enables the optional Deepgram Aura-2 English voice |
-| `DEEPGRAM_TTS_MODEL` | gender default | Override the Deepgram voice model |
-| `DEEPGRAM_TTS_SPEED` | `0.97` | Slightly slower, warmer Deepgram delivery |
-| `EDGE_TTS_RATE` | `-4%` | Edge neural pacing |
+| `DEEPGRAM_API_KEY` | empty | Prefers the warmer Deepgram Aura-2 English voice |
+| `DEEPGRAM_TTS_MODEL` | gender default | Override the Deepgram voice model (`aura-2-orion-en` / `aura-2-vesta-en`) |
+| `DEEPGRAM_TTS_SPEED` | `0.95` | Slightly slower, calmer Deepgram delivery |
+| `EDGE_TTS_RATE` | `-6%` | Edge neural pacing |
 | `EDGE_TTS_PITCH` | `-2Hz` | Edge neural warmth |
+
+Set `TTS_PROVIDER=edge` to keep the Indian-English accent even when a Deepgram key
+is present. Set `TTS_PROVIDER=deepgram` to require the Aura-2 voice.
 
 Copy `.env.example` to `.env` only if you want the optional upgrades. The app starts
 and works with no `.env` file present — that is a hard requirement, and it is tested.
@@ -126,11 +129,12 @@ the-unheard/
 | `POST /api/tts` | Renders one reply as `audio/mpeg` (never stored) |
 
 **Voice in:** browser `SpeechRecognition`. **Voice out:** neural TTS from the server.
-Edge's `en-IN` and `hi-IN` voices are the free, keyless default; Deepgram Aura-2 is
-used when `DEEPGRAM_API_KEY` is set or when Edge is unreachable. If both providers
-fail, the app falls back to the browser's own `SpeechSynthesis`, so a reply is never
-silently lost. A text input fallback appears automatically when speech recognition
-is unavailable or the microphone is blocked.
+Edge's `en-IN` and `hi-IN` voices are the free, keyless default, led by the warmer
+`en-IN-NeerjaExpressiveNeural` for female. When `DEEPGRAM_API_KEY` is set, English
+uses the more human Aura-2 voices (`aura-2-orion-en` / `aura-2-vesta-en`); Hindi always
+stays on Edge. If both providers fail, the app falls back to the browser's own
+`SpeechSynthesis`, so a reply is never silently lost. A text input fallback appears
+automatically when speech recognition is unavailable or the microphone is blocked.
 
 **Storage:** `localStorage` on the device. No database, no server-side history, no
 stored audio. Reply text is sent to the voice provider only to render that one clip.

@@ -1,8 +1,8 @@
 """Neural voice output. Optional, never required.
 
 Order of preference:
-  1. Edge neural voices  - free, no key, natural Indian English and Hindi.
-  2. Deepgram Aura-2     - only when DEEPGRAM_API_KEY is present (English).
+  1. Deepgram Aura-2     - only when DEEPGRAM_API_KEY is present (English).
+  2. Edge neural voices  - free, no key, natural Indian English and Hindi.
   3. Browser speech      - handled by the frontend when this module returns None.
 
 Nothing is written to disk. The reply text is passed to the provider only for the
@@ -16,15 +16,17 @@ import os
 import re
 from typing import Any, Dict, Optional, Tuple
 
-DEFAULT_EDGE_RATE = "-4%"
+DEFAULT_EDGE_RATE = "-6%"
 DEFAULT_EDGE_PITCH = "-2Hz"
+DEFAULT_DEEPGRAM_SPEED = "0.95"
 PROVIDER_TIMEOUT = 6.0
+DEEPGRAM_TIMEOUT = 3.5
 MAX_TEXT = 700
 
 EDGE_VOICES: Dict[str, Dict[str, Tuple[str, str]]] = {
     "en": {
         "male": ("en-IN-PrabhatNeural", "Prabhat - en-IN"),
-        "female": ("en-IN-NeerjaNeural", "Neerja - en-IN"),
+        "female": ("en-IN-NeerjaExpressiveNeural", "Neerja Expressive - en-IN"),
     },
     "hi": {
         "male": ("hi-IN-MadhurNeural", "Madhur - hi-IN"),
@@ -34,8 +36,8 @@ EDGE_VOICES: Dict[str, Dict[str, Tuple[str, str]]] = {
 
 DEEPGRAM_VOICES: Dict[str, Dict[str, Tuple[str, str]]] = {
     "en": {
-        "male": ("aura-2-orpheus-en", "Orpheus - English"),
-        "female": ("aura-2-thalia-en", "Thalia - English"),
+        "male": ("aura-2-orion-en", "Orion - English"),
+        "female": ("aura-2-vesta-en", "Vesta - English"),
     },
 }
 
@@ -82,10 +84,12 @@ def _providers() -> list[str]:
         return [choice]
 
     order: list[str] = []
-    if _edge_available():
-        order.append("edge")
+    # A configured Deepgram key means the more human Aura-2 voice is available.
+    # Without a key, Edge is the free default and still speaks Hindi.
     if os.getenv("DEEPGRAM_API_KEY", "").strip():
         order.append("deepgram")
+    if _edge_available():
+        order.append("edge")
     return order
 
 
@@ -125,7 +129,7 @@ async def _deepgram(text: str, gender: str) -> Optional[Dict[str, Any]]:
         voice_id = override
 
     params: Dict[str, Any] = {"model": voice_id}
-    speed = os.getenv("DEEPGRAM_TTS_SPEED", "0.97").strip()
+    speed = os.getenv("DEEPGRAM_TTS_SPEED", DEFAULT_DEEPGRAM_SPEED).strip()
     if speed:
         params["speed"] = speed
 
@@ -176,7 +180,7 @@ async def synthesize(
                 )
             else:
                 result = await asyncio.wait_for(
-                    _deepgram(clean, want), timeout=PROVIDER_TIMEOUT
+                    _deepgram(clean, want), timeout=DEEPGRAM_TIMEOUT
                 )
         except Exception:
             result = None
@@ -197,22 +201,25 @@ def info() -> Dict[str, Any]:
     providers = _providers()
     voices: Dict[str, Any] = {"en": None, "hi": None}
 
-    if "edge" in providers:
-        voices["en"] = {
-            "provider": "edge",
-            "male": EDGE_VOICES["en"]["male"][1],
-            "female": EDGE_VOICES["en"]["female"][1],
-        }
-        voices["hi"] = {
-            "provider": "edge",
-            "male": EDGE_VOICES["hi"]["male"][1],
-            "female": EDGE_VOICES["hi"]["female"][1],
-        }
-    elif "deepgram" in providers:
-        voices["en"] = {
-            "provider": "deepgram",
-            "male": DEEPGRAM_VOICES["en"]["male"][1],
-            "female": DEEPGRAM_VOICES["en"]["female"][1],
-        }
+    # The first provider in the order supplies English; Hindi always needs Edge.
+    for provider in providers:
+        if provider == "edge":
+            if voices["en"] is None:
+                voices["en"] = {
+                    "provider": "edge",
+                    "male": EDGE_VOICES["en"]["male"][1],
+                    "female": EDGE_VOICES["en"]["female"][1],
+                }
+            voices["hi"] = {
+                "provider": "edge",
+                "male": EDGE_VOICES["hi"]["male"][1],
+                "female": EDGE_VOICES["hi"]["female"][1],
+            }
+        elif provider == "deepgram" and voices["en"] is None:
+            voices["en"] = {
+                "provider": "deepgram",
+                "male": DEEPGRAM_VOICES["en"]["male"][1],
+                "female": DEEPGRAM_VOICES["en"]["female"][1],
+            }
 
     return {"providers": providers, "voices": voices}
