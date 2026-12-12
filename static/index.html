@@ -20,8 +20,8 @@
       window.dispatchEvent(new Event("unheard:install-ready"));
     });
   </script>
-  <link rel="stylesheet" href="/static/css/tokens.css?v=38" />
-  <link rel="stylesheet" href="/static/css/app.css?v=38" />
+  <link rel="stylesheet" href="/static/css/tokens.css?v=39" />
+  <link rel="stylesheet" href="/static/css/app.css?v=39" />
 </head>
 <body data-screen="s-welcome">
   <div class="ambient" aria-hidden="true"></div>
@@ -179,6 +179,7 @@
 
       <div class="nudges" id="live-nudges" hidden>
         <p class="nudges-title" id="nudge-title">No rush. If it helps, pick a place to start.</p>
+        <button class="btn btn--ghost btn--sm nudge-next" id="btn-next-question" type="button" hidden>Next question</button>
         <div class="chips chips--wrap" id="nudge-chips"></div>
       </div>
 
@@ -405,6 +406,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/app.js?v=38"></script>
+  <script type="module" src="/static/js/app.js?v=39"></script>
 </body>
 </html>

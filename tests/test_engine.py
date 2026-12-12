@@ -203,6 +203,32 @@ class DrillTests(unittest.TestCase):
             self.assertLessEqual(step["conversation"]["why_count"], 7)
             self.assertLess(answers, 10, "the drill should not loop forever")
 
+    def test_next_question_advances_without_a_user_answer(self):
+        opened = first("Work has been heavy.")
+        convo = opened["conversation"]
+        result = engine.respond(
+            "",
+            history=history(("assistant", opened["reply"])),
+            conversation=convo,
+            control={"type": "next_question"},
+        )
+        self.assertEqual(result["action"], "next_question")
+        self.assertEqual(result["conversation"]["active_topic"], "work")
+        self.assertGreaterEqual(result["conversation"]["depth"], 1)
+        self.assertIn("?", result["reply"])
+        self.assertIn("cases", result)
+
+    def test_next_question_from_the_opening_asks_something_general(self):
+        result = engine.respond(
+            "",
+            history=[],
+            conversation=None,
+            control={"type": "next_question"},
+        )
+        self.assertEqual(result["action"], "next_question")
+        self.assertEqual(result["conversation"]["active_topic"], "")
+        self.assertIn("?", result["reply"])
+
     def test_leave_it_here_ends_immediately_from_a_drill(self):
         opened = first("Work has been heavy.")
         convo = opened["conversation"]
@@ -221,6 +247,24 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(result["action"], "close")
         self.assertEqual(result["end_reason"], "requested")
         self.assertNotIn("cases", result)
+
+    def test_next_question_moves_the_drill_forward(self):
+        opened = first("Work has been heavy.")
+        start = engine.respond(
+            "",
+            history=history(("assistant", opened["reply"])),
+            conversation=opened["conversation"],
+            control={"type": "drill", "topic": "work", "case": "pressure"},
+        )
+        result = engine.respond(
+            "",
+            history=history(("assistant", start["reply"])),
+            conversation=start["conversation"],
+            control={"type": "next_question"},
+        )
+        self.assertEqual(result["action"], "drill")
+        self.assertEqual(result["conversation"]["why_count"], 2)
+        self.assertIn(engine.WHY_QUESTIONS[1], result["reply"])
 
     def test_starter_category_opens_one_question(self):
         result = engine.respond(

@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=38";
-import * as api from "./api.js?v=38";
-import { localRespond, localReflect, topicOf } from "./fallback.js?v=38";
+} from "./store.js?v=39";
+import * as api from "./api.js?v=39";
+import { localRespond, localReflect, topicOf } from "./fallback.js?v=39";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=38";
+} from "./voice.js?v=39";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -1093,8 +1093,20 @@ function showCaseChoices(topic, prompt = "") {
   options.push({ label: "Leave it here", onClick: leaveConversation, quiet: true });
   showNudges(
     prompt || "If it helps, we can follow one of these - or leave it here.",
-    options
+    options,
+    false,
+    { label: "Next question", onClick: nextQuestion }
   );
+}
+
+async function nextQuestion() {
+  hideNudges();
+  state.hasSpoken = true;
+  state.lastSentText = "";
+  await sendToAI("", {
+    control: { type: "next_question" },
+    silentUser: true,
+  });
 }
 
 async function startDrill(topic, item) {
@@ -1568,20 +1580,33 @@ function followupSet() {
   return { question, chips };
 }
 
+let nextNudgeAction = null;
+
 function hideNudges() {
   const panel = $("#live-nudges");
   if (!panel) return;
   panel.hidden = true;
   $("#nudge-chips").innerHTML = "";
+  const next = $("#btn-next-question");
+  if (next) next.hidden = true;
+  nextNudgeAction = null;
 }
 
-function showNudges(title, chips = null, dismissible = false) {
+function showNudges(title, chips = null, dismissible = false, nextAction = null) {
   const panel = $("#live-nudges");
   const list = $("#nudge-chips");
   if (!panel || !list) return;
 
   $("#nudge-title").textContent = title;
   list.innerHTML = "";
+  const next = $("#btn-next-question");
+  if (next) {
+    next.hidden = !nextAction;
+    next.textContent = (nextAction && nextAction.label) || "Next question";
+    nextNudgeAction = nextAction && typeof nextAction.onClick === "function"
+      ? nextAction.onClick
+      : null;
+  }
 
   const source = chips && chips.length
     ? chips
@@ -1776,7 +1801,8 @@ function beginListening() {
   // Keep its hint and phase while the microphone is reopened underneath it.
   const keepPanel =
     state.phase === PHASES.TOPIC_SELECTION ||
-    state.phase === PHASES.SILENCE_NUDGE;
+    state.phase === PHASES.SILENCE_NUDGE ||
+    Boolean($("#live-nudges") && !$("#live-nudges").hidden);
   setStatus("I'm listening…");
   if (!keepPanel) {
     $("#live-hint").textContent = "Speak naturally. English, Hindi or Hinglish.";
@@ -1968,6 +1994,10 @@ async function sendToAI(text, options = {}) {
       $("#btn-end-gentle").hidden = false;
     }
     setPhase(PHASES.EXPLORATION);
+  } else if (data.action === "next_question") {
+    const topic = (state.conversation && state.conversation.active_topic) || "general";
+    setPhase(PHASES.EXPLORATION);
+    showCaseChoices(topic, data.reply);
   } else if (data.action !== "close") {
     hideTopicMap();
     setPhase(data.phase || PHASES.EXPLORATION);
@@ -2049,6 +2079,8 @@ async function sendToAI(text, options = {}) {
       $("#live-hint").textContent = state.mapMode === "parked"
         ? "We can go back to one of these, or stay where we are."
         : "These are yours to order. Or just keep speaking.";
+    } else if ($("#live-nudges") && !$("#live-nudges").hidden) {
+      $("#live-hint").textContent = "No rush. Take one of these, or leave it here.";
     }
   }
 }
@@ -2623,6 +2655,11 @@ function wire() {
   $("#btn-mute").addEventListener("click", toggleMute);
   $("#btn-end").addEventListener("click", endConversation);
   $("#btn-end-gentle").addEventListener("click", endConversation);
+  $("#btn-next-question").addEventListener("click", () => {
+    const action = nextNudgeAction;
+    hideNudges();
+    if (typeof action === "function") action();
+  });
   $("#btn-parked").addEventListener("click", openParkedTopics);
   $("#btn-topic-free").addEventListener("click", () => {
     if (state.mapMode === "parked") {
@@ -2690,7 +2727,7 @@ function init() {
   document.addEventListener("keydown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=38").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=39").catch(() => {});
   }
 
   if (state.lock.enabled) {

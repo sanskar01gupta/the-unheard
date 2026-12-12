@@ -39,8 +39,9 @@ The lifecycle is deterministic and runs with no model:
 - **Silence** gets space first (`Take your time. There's no rush.`), then buttons for
   the life areas chosen during onboarding, with six broad starting points as a
   fallback. If the person selects one and stays quiet, the next question for that
-  area appears with three non-leading angles. `Leave it here` is always the fourth
-  choice and ends the session immediately.
+  area appears with three non-leading angles. A `Next question` button moves the
+  conversation forward without requiring an answer, and `Leave it here` is always
+  the fourth choice and ends the session immediately.
 - **A chosen angle** uses up to seven gentle `why` questions. Stopping is possible
   at every step, and a refusal or `I don't know` is never punished.
 - **Endings** cover an explicit request, natural completion, silence after speaking,

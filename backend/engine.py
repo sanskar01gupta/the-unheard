@@ -1071,6 +1071,7 @@ def _blank_conversation() -> Dict:
         "followup": True,
         "pause_offered": False,
         "escalations": 0,
+        "next_count": 0,
     }
 
 
@@ -1125,6 +1126,10 @@ def _normalise_conversation(
             state["escalations"] = max(0, min(int(conversation.get("escalations") or 0), 9))
         except (TypeError, ValueError):
             state["escalations"] = 0
+        try:
+            state["next_count"] = max(0, min(int(conversation.get("next_count") or 0), 20))
+        except (TypeError, ValueError):
+            state["next_count"] = 0
         return state
 
     # Older clients do not send state. Derive a safe one from the transcript.
@@ -1481,6 +1486,56 @@ def _handle_control(
             "Which of these feels closest right now?",
             state,
             action="cases",
+            cases=_cases_for(topic),
+        )
+
+    if kind in ("next_question", "next"):
+        topic = state.get("active_topic") or "general"
+        state["next_count"] = int(state.get("next_count") or 0) + 1
+
+        if state.get("drill"):
+            next_count = int(state.get("why_count") or 0) + 1
+            if next_count > len(WHY_QUESTIONS):
+                state["phase"] = "exploration"
+                state["close_offered"] = True
+                return _out(
+                    "That's the last question. We can leave it here, or stay with "
+                    "what you have already said.",
+                    state,
+                    action="offer_close",
+                    cases=_cases_for(topic),
+                )
+            state["why_count"] = next_count
+            state["phase"] = "exploration"
+            return _out(WHY_QUESTIONS[next_count - 1], state, action="drill")
+
+        if topic == "general":
+            state["phase"] = "exploration"
+            question = _topic_open_question(
+                "general", seed + state["next_count"], previous
+            )
+            return _out(
+                question,
+                state,
+                action="next_question",
+                cases=_cases_for("general"),
+            )
+
+        state["phase"] = "exploration"
+        state["drill"] = False
+        state["close_offered"] = False
+        depth_cap = 2 if state.get("pause_offered") else 4
+        state["depth"] = min(int(state.get("depth") or 0) + 1, depth_cap)
+        question = _depth_question(
+            topic,
+            state["depth"],
+            seed + state["next_count"],
+            previous,
+        )
+        return _out(
+            question,
+            state,
+            action="next_question",
             cases=_cases_for(topic),
         )
 
