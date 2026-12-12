@@ -477,10 +477,12 @@ TOPIC_MOMENT_QUESTIONS: Dict[str, List[str]] = {
 # Broad starting points, used only after a silence. They are invitations, not
 # assumptions: the person still decides whether any of them fit.
 STARTER_TOPICS: List[Tuple[str, str, str]] = [
-    ("marriage", "Personal life", "What's been happening in your personal life lately?"),
+    ("marriage", "Relationships", "What's been happening in your relationship lately?"),
     ("work", "Work", "What's been happening at work lately?"),
     ("health", "Health", "How have you been feeling in your body lately?"),
     ("family", "Family", "What's been happening at home lately?"),
+    ("money", "Money", "What's been happening with money lately?"),
+    ("selfworth", "Personal growth", "What part of how you see yourself is on your mind?"),
     ("future", "The future", "What's been on your mind about the future?"),
     ("general", "Something else", "What's on your mind? Start anywhere."),
 ]

@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=37";
-import * as api from "./api.js?v=37";
-import { localRespond, localReflect, topicOf } from "./fallback.js?v=37";
+} from "./store.js?v=38";
+import * as api from "./api.js?v=38";
+import { localRespond, localReflect, topicOf } from "./fallback.js?v=38";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=37";
+} from "./voice.js?v=38";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -1083,7 +1083,7 @@ function casesFor(topic) {
   return fallback[topic] || fallback.general;
 }
 
-function showCaseChoices(topic) {
+function showCaseChoices(topic, prompt = "") {
   const cases = casesFor(topic);
   if (!cases.length) return;
   const options = cases.map((item) => ({
@@ -1092,7 +1092,7 @@ function showCaseChoices(topic) {
   }));
   options.push({ label: "Leave it here", onClick: leaveConversation, quiet: true });
   showNudges(
-    "If it helps, we can follow one of these — or leave it here.",
+    prompt || "If it helps, we can follow one of these - or leave it here.",
     options
   );
 }
@@ -1147,22 +1147,17 @@ function startTimer() {
     if (atStart) {
       // Silence is not failure. First space, then a spoken nudge, then broad
       // doors, then three concrete angles and an exit. Never a loop.
-      if (quiet >= 32 && state.silenceStage < 4) {
-        state.silenceStage = 4;
+      if (quiet >= 28 && state.silenceStage < 3) {
+        state.silenceStage = 3;
         setPhase(PHASES.SILENCE_NUDGE);
         $("#live-hint").textContent = "No rush. This is yours to choose.";
         const topic = (state.conversation && state.conversation.active_topic) || "general";
         showCaseChoices(topic);
-      } else if (quiet >= 20 && state.silenceStage < 3) {
-        state.silenceStage = 3;
-        setPhase(PHASES.SILENCE_NUDGE);
-        $("#live-hint").textContent = "No rush. Or pick a place to start.";
-        showStartCategories();
-      } else if (quiet >= 14 && state.silenceStage < 2) {
+      } else if (quiet >= 12 && state.silenceStage < 2) {
         state.silenceStage = 2;
         setPhase(PHASES.SILENCE_NUDGE);
-        $("#live-hint").textContent = "Sometimes it's difficult to know where to begin. That's okay.";
-        spokenSilenceNudge("Sometimes it's difficult to know where to begin. That's okay.");
+        $("#live-hint").textContent = "No rush. Pick a place to start, or just speak.";
+        showStartCategories();
       } else if (quiet >= 8 && state.silenceStage < 1) {
         state.silenceStage = 1;
         setPhase(PHASES.SILENCE_NUDGE);
@@ -1207,7 +1202,7 @@ function startTimer() {
     // After they have spoken, a pause is a natural place for one gentle set of
     // options. Three angles plus an exit, all local rules, no model call.
     if (
-      quiet >= 20 &&
+      quiet >= 16 &&
       state.followupLevel < 1 &&
       !state.safetyHold &&
       !state.listenHold &&
@@ -1215,9 +1210,12 @@ function startTimer() {
     ) {
       state.followupLevel = 1;
       setPhase(PHASES.SILENCE_NUDGE);
-      $("#live-hint").textContent = "If it helps, we can follow one of these — or leave it here.";
+      $("#live-hint").textContent = "No rush. Take one of these, or leave it here.";
       const topic = (state.conversation && state.conversation.active_topic) || "general";
-      showCaseChoices(topic);
+      showCaseChoices(
+        topic,
+        FOLLOWUP_TOPIC_QUESTIONS[topic] || FOLLOWUP_TOPIC_QUESTIONS.general
+      );
     }
   }, 1000);
 }
@@ -1231,12 +1229,33 @@ const SILENCE_CATEGORIES = [
   { label: "Something else", topic: "general" },
 ];
 
+const FOCUS_CATEGORIES = {
+  Career: { label: "Career", topic: "work" },
+  Relationships: { label: "Relationships", topic: "marriage" },
+  Family: { label: "Family", topic: "family" },
+  Money: { label: "Money", topic: "money" },
+  "Personal growth": { label: "Personal growth", topic: "selfworth" },
+  Health: { label: "Health", topic: "health" },
+};
+
+function startCategories() {
+  const selected = focusList()
+    .map((focus) => FOCUS_CATEGORIES[focus])
+    .filter(Boolean)
+    .slice(0, 6);
+  if (!selected.length) return SILENCE_CATEGORIES;
+  if (!selected.some((category) => category.topic === "general")) {
+    selected.push({ label: "Something else", topic: "general" });
+  }
+  return selected;
+}
+
 function showStartCategories() {
-  const options = SILENCE_CATEGORIES.map((category) => ({
+  const options = startCategories().map((category) => ({
     label: category.label,
     onClick: () => chooseCategory(category),
   }));
-  showNudges("If it helps, pick a place to start. Or just speak.", options);
+  showNudges("What feels closest right now? Pick one, or just speak.", options);
 }
 
 async function chooseCategory(category) {
@@ -1248,26 +1267,6 @@ async function chooseCategory(category) {
     control: { type: "starter", topic: category.topic },
     silentUser: true,
   });
-}
-
-let silenceNudgeBusy = false;
-
-async function spokenSilenceNudge(text) {
-  if (!state.active || state.speaking || state.muted || silenceNudgeBusy) return;
-  silenceNudgeBusy = true;
-  const resumeAt = state.lastSpeech;
-  state.speaking = true;
-  setStatus("Here with you");
-  if (state.recognizer) state.recognizer.abort();
-  stopWave();
-  try {
-    await speak(text, { lang: langForText(text), gender: voiceGender() });
-  } finally {
-    state.speaking = false;
-    state.lastSpeech = resumeAt;
-    silenceNudgeBusy = false;
-    if (state.active) beginListening();
-  }
 }
 
 function openingLine() {
@@ -2691,7 +2690,7 @@ function init() {
   document.addEventListener("keydown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=37").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=38").catch(() => {});
   }
 
   if (state.lock.enabled) {

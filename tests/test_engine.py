@@ -233,6 +233,20 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(result["action"], "topic_selected")
         self.assertIn("?", result["reply"])
 
+    def test_every_onboarding_focus_has_a_starter(self):
+        expected = {"work", "marriage", "family", "money", "selfworth", "health"}
+        available = {key for key, _label, _question in engine.STARTER_TOPICS}
+        self.assertTrue(expected.issubset(available))
+        for topic in expected:
+            result = engine.respond(
+                "",
+                history=[],
+                conversation=None,
+                control={"type": "starter", "topic": topic},
+            )
+            self.assertEqual(result["conversation"]["active_topic"], topic)
+            self.assertIn("?", result["reply"])
+
 
 class EndingTests(unittest.TestCase):
     def test_explicit_request_to_stop(self):

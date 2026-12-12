@@ -36,10 +36,11 @@ The lifecycle is deterministic and runs with no model:
 - **Several subjects** are detected in the same message. A short, optional list lets
   the person reorder or choose one. Nothing is forced, and free speech is never
   interrupted by the list. The other subjects stay parked.
-- **Silence** gets space first (`Take your time. There's no rush.`), then a short
-  spoken nudge, then six broad starting points (personal life, work, health, family,
-  the future, something else), then three non-leading angles. `Leave it here` is
-  always the fourth choice and ends the session immediately.
+- **Silence** gets space first (`Take your time. There's no rush.`), then buttons for
+  the life areas chosen during onboarding, with six broad starting points as a
+  fallback. If the person selects one and stays quiet, the next question for that
+  area appears with three non-leading angles. `Leave it here` is always the fourth
+  choice and ends the session immediately.
 - **A chosen angle** uses up to seven gentle `why` questions. Stopping is possible
   at every step, and a refusal or `I don't know` is never punished.
 - **Endings** cover an explicit request, natural completion, silence after speaking,
