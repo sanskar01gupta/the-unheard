@@ -200,7 +200,9 @@ GUIDE_OPENERS: List[str] = [
 
 LISTEN_ONLY_PATTERNS = [
     r"just listen", r"don'?t (give|need) (me )?advice", r"no advice",
-    r"i (just )?want to (talk|vent)", r"let me vent", r"listen to me",
+    # "I want to talk about my friend" is a subject, not a request for silence.
+    r"^i (just )?(want|need|wanna) to (talk|vent)\b(?!\s+about)",
+    r"let me vent", r"listen to me",
     r"don'?t tell me what to do", r"bas sun",
 ]
 

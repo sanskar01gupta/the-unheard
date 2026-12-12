@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=24";
-import * as api from "./api.js?v=24";
-import { localReply } from "./fallback.js?v=24";
+} from "./store.js?v=27";
+import * as api from "./api.js?v=27";
+import { localReply, topicOf } from "./fallback.js?v=27";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=24";
+} from "./voice.js?v=27";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -44,6 +44,10 @@ const state = {
   lastSpeech: 0,
   hintLevel: 0,
   startNudge: 0,
+  followupLevel: 0,
+  followupShown: [],
+  safetyHold: false,
+  listenHold: false,
   hasSpoken: false,
   draft: null,
   recognizer: null,
@@ -762,6 +766,9 @@ function startTimer() {
   state.lastSpeech = Date.now();
   state.hintLevel = 0;
   state.startNudge = 0;
+  state.followupLevel = 0;
+  state.safetyHold = false;
+  state.listenHold = false;
   clearInterval(state.timerId);
 
   state.timerId = setInterval(() => {
@@ -801,6 +808,23 @@ function startTimer() {
     } else if (quiet > 10 && state.hintLevel < 1) {
       state.hintLevel = 1;
       $("#live-hint").textContent = "Take your time. There's no rush.";
+    }
+
+    // After they have spoken, a pause is a natural place for one gentle
+    // follow-up. The question and the optional replies come from local rules,
+    // not a model call, so this costs nothing and works offline.
+    if (
+      quiet >= 16 &&
+      state.followupLevel < 1 &&
+      !state.safetyHold &&
+      !state.listenHold
+    ) {
+      const next = followupSet();
+      if (next) {
+        state.followupLevel = 1;
+        $("#live-hint").textContent = "If it helps, here are a few ways to keep going.";
+        showNudges(next.question, next.chips, true);
+      }
     }
   }, 1000);
 }
@@ -909,6 +933,201 @@ function leadQuestion() {
   return "Would it help if I asked — what's been sitting with you today?";
 }
 
+/* ----- contextual follow-ups (rules only, no AI call) ----- */
+
+const LISTEN_ONLY_PATTERN =
+  /\b(just listen|no advice|don'?t (?:give me )?advice|let me vent|listen to me|don'?t tell me what to do|bas sun)\b/i;
+
+const FOLLOWUP_TOPIC_QUESTIONS = {
+  selfworth: "What part of how you see yourself is sitting with you most?",
+  marriage: "What part of that relationship is still with you?",
+  fatherhood: "What part of being a father is staying with you?",
+  work: "What part of work has been staying with you?",
+  money: "Which money worry keeps coming back?",
+  family: "What part of things at home is sitting with you?",
+  friendship: "What part of that friendship is still with you?",
+  study: "What part of the pressure is weighing on you most?",
+  loneliness: "When has the loneliness been loudest lately?",
+  health: "What has your body been telling you?",
+  anger: "What was happening just before the anger came up?",
+  general: "What's still sitting with you about that?",
+};
+
+const FOLLOWUP_DEPTH_QUESTIONS = [
+  "What's the part you haven't said yet?",
+  "What happened the last time it felt like this?",
+  "What was going on inside you when it happened?",
+  "What has it been costing you?",
+  "What would make it a little lighter this week?",
+];
+
+const FOLLOWUP_TOPIC_CHIPS = {
+  selfworth: [
+    "I want to talk about how I've been seeing myself.",
+    "I've been hard on myself for a long time.",
+    "There's a part of me I don't talk about.",
+    "I don't want to keep dismissing this.",
+  ],
+  marriage: [
+    "I want to talk about what's changed between us.",
+    "There's something I haven't said to my partner.",
+    "I miss how we used to talk.",
+    "I'm tired of the distance.",
+  ],
+  fatherhood: [
+    "I want to talk about what being a father has been like.",
+    "There's something I haven't said about my child.",
+    "I want to be more present than I am.",
+    "I worry about what I'm passing on.",
+  ],
+  work: [
+    "I want to talk about what work has been like.",
+    "There's more to it than I've said.",
+    "I keep thinking about the last time it got this bad.",
+    "I don't feel seen at work.",
+  ],
+  money: [
+    "I want to talk about the money worry.",
+    "There's a part of this I haven't said out loud.",
+    "I keep doing the maths in my head.",
+    "I'm afraid of what happens if it doesn't improve.",
+  ],
+  family: [
+    "I want to talk about what's happening at home.",
+    "There's something I haven't said to my family.",
+    "I'm tired of keeping the peace.",
+    "I feel responsible for everyone at home.",
+  ],
+  friendship: [
+    "I want to talk about what happened with my friend.",
+    "There's more to that friendship than I've said.",
+    "I keep thinking about the last time we spoke.",
+    "I miss how close we used to be.",
+  ],
+  study: [
+    "I want to talk about the pressure I'm under.",
+    "There's more to this than marks.",
+    "I keep thinking about what happens if I fail.",
+    "I'm scared of letting people down.",
+  ],
+  loneliness: [
+    "I want to talk about how alone this feels.",
+    "There's a part of this I haven't said.",
+    "I wish someone would check in on me.",
+    "I don't know how to ask for company.",
+  ],
+  health: [
+    "I want to talk about how tired I've been.",
+    "There's more to this than just sleep.",
+    "I've been ignoring what my body is telling me.",
+    "I want to talk about what rest would look like.",
+  ],
+  anger: [
+    "I want to talk about what set me off.",
+    "There's something underneath the anger.",
+    "I keep replaying the moment it happened.",
+    "I don't like who I become when I'm angry.",
+  ],
+  general: [
+    "There's more to it than I've said.",
+    "I want to talk about what's been on my mind.",
+    "I've been holding this for a while.",
+    "I'm not sure where to start, but I want to try.",
+  ],
+};
+
+const FOLLOWUP_DEPTH_CHIPS = [
+  [
+    "I want to talk about what happened.",
+    "There's more to it than I've said.",
+    "I've been carrying this for a while.",
+  ],
+  [
+    "I remember one moment clearly.",
+    "It happened again recently.",
+    "I keep coming back to the last time.",
+  ],
+  [
+    "I'm not sure what I feel about it.",
+    "It's been sitting with me.",
+    "I keep coming back to one moment.",
+  ],
+  [
+    "It's been taking a lot out of me.",
+    "I think I need something I haven't asked for.",
+    "I want to change something, even a little.",
+  ],
+  [
+    "I want to talk about what could make this lighter.",
+    "I'm starting to see what I want to change.",
+    "I want to ask for help with one part of it.",
+  ],
+];
+
+function followupSeed(value) {
+  let hash = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (hash + value.charCodeAt(index) * (index + 3)) % 100003;
+  }
+  return hash;
+}
+
+/** A contextual question and three optional ways to answer it. */
+function followupSet() {
+  const userMessages = state.history.filter(
+    (message) => message.role === "user" && (message.content || "").trim()
+  );
+  if (!userMessages.length) return null;
+
+  const last = userMessages[userMessages.length - 1].content.trim();
+  const topic = topicOf(last);
+  const depth = Math.min(
+    FOLLOWUP_DEPTH_QUESTIONS.length - 1,
+    Math.floor(userMessages.length / 2)
+  );
+
+  const question =
+    depth === 0
+      ? FOLLOWUP_TOPIC_QUESTIONS[topic] || FOLLOWUP_TOPIC_QUESTIONS.general
+      : FOLLOWUP_DEPTH_QUESTIONS[depth];
+
+  const topicChips = FOLLOWUP_TOPIC_CHIPS[topic] || FOLLOWUP_TOPIC_CHIPS.general;
+  const depthChips = FOLLOWUP_DEPTH_CHIPS[depth];
+  const seed = followupSeed(last + state.turn);
+  const alreadySaid = new Set(
+    userMessages.map((message) => (message.content || "").trim().toLowerCase())
+  );
+
+  const chips = [];
+  const alreadyShown = Array.isArray(state.followupShown) ? state.followupShown : [];
+  const push = (text, allowShown = false) => {
+    if (!text || chips.length >= 3) return;
+    if (alreadySaid.has(text.trim().toLowerCase())) return;
+    if (!allowShown && alreadyShown.includes(text)) return;
+    if (chips.includes(text)) return;
+    chips.push(text);
+  };
+
+  push(depthChips[seed % depthChips.length]);
+  for (let offset = 0; offset < topicChips.length && chips.length < 3; offset += 1) {
+    push(topicChips[(seed + offset) % topicChips.length]);
+  }
+  if (chips.length < 2) {
+    for (let offset = 0; offset < topicChips.length && chips.length < 3; offset += 1) {
+      push(topicChips[(seed + offset) % topicChips.length], true);
+    }
+  }
+  if (chips.length < 2) {
+    FOLLOWUP_TOPIC_CHIPS.general.forEach((text) => push(text, true));
+  }
+
+  if (Array.isArray(state.followupShown)) {
+    state.followupShown.push(...chips);
+  }
+
+  return { question, chips };
+}
+
 function hideNudges() {
   const panel = $("#live-nudges");
   if (!panel) return;
@@ -916,7 +1135,7 @@ function hideNudges() {
   $("#nudge-chips").innerHTML = "";
 }
 
-function showNudges(title) {
+function showNudges(title, chips = null, dismissible = false) {
   const panel = $("#live-nudges");
   const list = $("#nudge-chips");
   if (!panel || !list) return;
@@ -924,7 +1143,7 @@ function showNudges(title) {
   $("#nudge-title").textContent = title;
   list.innerHTML = "";
 
-  startStarters().forEach((text) => {
+  (chips && chips.length ? chips : startStarters()).forEach((text) => {
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = "chip";
@@ -936,6 +1155,15 @@ function showNudges(title) {
     });
     list.appendChild(chip);
   });
+
+  if (dismissible) {
+    const dismiss = document.createElement("button");
+    dismiss.type = "button";
+    dismiss.className = "chip chip--quiet";
+    dismiss.textContent = "Not now";
+    dismiss.addEventListener("click", hideNudges);
+    list.appendChild(dismiss);
+  }
 
   panel.hidden = false;
 }
@@ -1074,6 +1302,7 @@ function handleSpeechEnd() {
 function noteSpeech() {
   state.lastSpeech = Date.now();
   state.hasSpoken = true;
+  state.followupLevel = 0;
   hideNudges();
   // A long pause may have changed the hint. The moment they speak again,
   // return to the normal listening line.
@@ -1158,6 +1387,9 @@ async function sendToAI(text) {
   if (!clean) return;
 
   state.wantListen = false;
+  state.followupLevel = 0;
+  state.listenHold = LISTEN_ONLY_PATTERN.test(clean);
+  hideNudges();
   $("#live-interim").textContent = "";
   $("#btn-retry-voice").hidden = true;
   if (state.recognizer) state.recognizer.abort();
@@ -1184,6 +1416,10 @@ async function sendToAI(text) {
     data = { reply: localReply(clean, state.turn), mode: "local", end: false };
   }
 
+  // Safety replies must not be followed by a cheerful "keep going" nudge.
+  state.safetyHold =
+    data.mode === "safety" || /14416|1800-599-0019/.test(data.reply || "");
+
   state.turn += 1;
   addTurn("ai", data.reply);
   state.history.push({ role: "assistant", content: data.reply });
@@ -1202,6 +1438,8 @@ async function sendToAI(text) {
       spoke = await speak(data.reply, { lang: speakLang(), gender: voiceGender() });
     } finally {
       state.speaking = false;
+      // The pause that invites a follow-up starts when I stop talking.
+      state.lastSpeech = Date.now();
     }
     if (!spoke && state.active) {
       // Mobile browsers sometimes drop speech that follows an async request.
@@ -1226,6 +1464,10 @@ function startConversation() {
   state.speaking = false;
   state.hasSpoken = false;
   state.startNudge = 0;
+  state.followupLevel = 0;
+  state.followupShown = [];
+  state.safetyHold = false;
+  state.listenHold = false;
   $("#live-thread").innerHTML = "";
   $("#live-interim").textContent = "";
   $("#text-fallback").hidden = speechSupported;
@@ -1560,6 +1802,9 @@ function wire() {
     beginListening();
   });
 
+  // Typing is a form of speaking: the follow-up should wait for a real pause.
+  $("#in-text").addEventListener("input", noteSpeech);
+
   $("#text-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const input = $("#in-text");
@@ -1600,7 +1845,7 @@ function init() {
   document.addEventListener("keydown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=24").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=27").catch(() => {});
   }
 
   if (state.lock.enabled) {

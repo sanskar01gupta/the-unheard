@@ -952,6 +952,23 @@ h2 { font-size: var(--text-xl); }
   text-align: left;
 }
 
+.nudges .chip--quiet {
+  flex: 0 0 100%;
+  min-height: 30px;
+  border-color: transparent;
+  background: transparent;
+  color: rgba(var(--text-rgb), 0.5);
+  font-size: 12px;
+  text-align: center;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.nudges .chip--quiet:hover {
+  color: var(--text);
+  border-color: transparent;
+}
+
 .live-controls {
   display: flex;
   align-items: center;

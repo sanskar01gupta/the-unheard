@@ -130,6 +130,12 @@ function pick(text, options) {
   return options[hash % options.length];
 }
 
+export function topicOf(text) {
+  const clean = (text || "").replace(/\s+/g, " ").trim();
+  const topic = TOPICS.find((item) => item.test.test(clean));
+  return topic ? topic.tag : "general";
+}
+
 export function localReply(text, turn = 0) {
   const clean = (text || "").replace(/\s+/g, " ").trim();
   if (!clean) return "I'm here. Take your time.";
