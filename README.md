@@ -60,7 +60,9 @@ vercel --prod --scope masa15
 ```
 
 Vercel gives the app HTTPS, which the browser Web Speech API requires. Keep the
-DeepSeek variables unset unless you deliberately want the optional upgrade.
+DeepSeek variables unset unless you deliberately want the optional upgrade. Add
+`DEEPGRAM_API_KEY` in the project settings if you want the premium English voice;
+Edge and browser speech work without it.
 
 ---
 
@@ -73,8 +75,14 @@ DeepSeek variables unset unless you deliberately want the optional upgrade.
 | `LLM_PROVIDER` | `none` | Set to `deepseek` to enable the optional LLM upgrade |
 | `DEEPSEEK_API_KEY` | empty | Only read when `LLM_PROVIDER=deepseek` |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | Model name for the optional provider |
+| `TTS_PROVIDER` | `auto` | `auto`, `edge`, `deepgram` or `none` (browser speech only) |
+| `DEEPGRAM_API_KEY` | empty | Enables the optional Deepgram Aura-2 English voice |
+| `DEEPGRAM_TTS_MODEL` | gender default | Override the Deepgram voice model |
+| `DEEPGRAM_TTS_SPEED` | `0.97` | Slightly slower, warmer Deepgram delivery |
+| `EDGE_TTS_RATE` | `-4%` | Edge neural pacing |
+| `EDGE_TTS_PITCH` | `-2Hz` | Edge neural warmth |
 
-Copy `.env.example` to `.env` only if you want the optional upgrade. The app starts
+Copy `.env.example` to `.env` only if you want the optional upgrades. The app starts
 and works with no `.env` file present — that is a hard requirement, and it is tested.
 
 ### What happens with no key
@@ -96,6 +104,7 @@ the-unheard/
 ├── backend/
 │   ├── main.py      FastAPI app, static serving, /api endpoints
 │   ├── engine.py    Deterministic, keyless conversation + reflection engine
+│   ├── tts.py       Neural voice output (Edge free, Deepgram optional)
 │   └── llm.py       Optional DeepSeek provider (never required)
 ├── static/
 │   ├── index.html   All screens in one document
@@ -110,15 +119,21 @@ the-unheard/
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/health` | Status, version, whether the optional LLM is active |
+| `GET /api/health` | Status, version, whether the optional LLM and neural voice are active |
 | `POST /api/respond` | Next reply from the companion |
 | `POST /api/reflect` | Three-line reflection at the end of a session |
+| `GET /api/tts` | Available neural voices for the profile label |
+| `POST /api/tts` | Renders one reply as `audio/mpeg` (never stored) |
 
-**Voice:** browser `SpeechRecognition` for listening and `SpeechSynthesis` for speaking.
-Both are built into the browser, free, and keyless. A text input fallback appears
-automatically when speech recognition is unavailable or the microphone is blocked.
+**Voice in:** browser `SpeechRecognition`. **Voice out:** neural TTS from the server.
+Edge's `en-IN` and `hi-IN` voices are the free, keyless default; Deepgram Aura-2 is
+used when `DEEPGRAM_API_KEY` is set or when Edge is unreachable. If both providers
+fail, the app falls back to the browser's own `SpeechSynthesis`, so a reply is never
+silently lost. A text input fallback appears automatically when speech recognition
+is unavailable or the microphone is blocked.
 
-**Storage:** `localStorage` on the device. No database, no server-side history.
+**Storage:** `localStorage` on the device. No database, no server-side history, no
+stored audio. Reply text is sent to the voice provider only to render that one clip.
 
 ---
 

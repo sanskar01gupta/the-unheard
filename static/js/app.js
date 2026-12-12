@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=23";
-import * as api from "./api.js?v=23";
-import { localReply } from "./fallback.js?v=23";
+} from "./store.js?v=24";
+import * as api from "./api.js?v=24";
+import { localReply } from "./fallback.js?v=24";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=23";
+} from "./voice.js?v=24";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -1592,12 +1592,15 @@ function init() {
   syncLockUI();
   watchMicPermission();
   setTimeout(updateVoiceNotes, 1400);
+  // The neural voice list arrives from the server slightly later.
+  window.addEventListener("unheard:voice-meta", updateVoiceNotes);
 
-  // iOS unlocks speech only from a real gesture. Prime on the first tap anywhere.
+  // iOS unlocks speech only from a real gesture. Prime on the first tap or key.
   document.addEventListener("pointerdown", primeSpeech, { once: true, capture: true });
+  document.addEventListener("keydown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=23").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=24").catch(() => {});
   }
 
   if (state.lock.enabled) {

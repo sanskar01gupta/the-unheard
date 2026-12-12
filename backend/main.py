@@ -10,14 +10,22 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import engine, llm
+from . import engine, llm, tts
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
+
+# Optional local .env. Everything still runs with no file and no keys.
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(BASE_DIR / ".env")
+except Exception:
+    pass
 
 app = FastAPI(title="The Unheard", version="1.0.0", docs_url=None, redoc_url=None)
 
@@ -50,6 +58,12 @@ class ReflectRequest(BaseModel):
     history: List[Message] = Field(default_factory=list)
 
 
+class TTSRequest(BaseModel):
+    text: str = Field(default="", max_length=1200)
+    lang: Optional[str] = None
+    gender: Optional[str] = "male"
+
+
 @app.get("/api/health")
 async def health() -> Dict[str, Any]:
     return {
@@ -57,8 +71,37 @@ async def health() -> Dict[str, Any]:
         "app": "the-unheard",
         "version": "1.0.0",
         "llm": llm.enabled(),
+        "tts": tts.info()["providers"],
         "engine": "rules+optional-llm",
     }
+
+
+@app.get("/api/tts")
+async def tts_info() -> Dict[str, Any]:
+    return tts.info()
+
+
+@app.post("/api/tts")
+async def tts_speak(payload: TTSRequest):
+    result = await tts.synthesize(payload.text, payload.lang, payload.gender)
+    if not result:
+        # The browser falls back to its own speech engine.
+        return JSONResponse(
+            status_code=503,
+            content={"error": "tts_unavailable"},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    audio, media_type, provider, voice = result
+    return Response(
+        content=audio,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "no-store",
+            "X-TTS-Provider": provider,
+            "X-TTS-Voice": voice,
+        },
+    )
 
 
 @app.post("/api/respond")
