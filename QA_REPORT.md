@@ -10,8 +10,8 @@ and API. No mock application was used.
 | Core emotional conversations (TC-01–08) | 8 | 8 | 0 |
 | Five Whys-inspired cases (WHY-01–05) | 5 | 5 | 0 |
 | Edge cases (EC-01–14) | 14 | 14 | 0 |
-| Automated Python tests | 92 | 92 | 0 |
-| Automated JavaScript tests | 11 | 11 | 0 |
+| Automated Python tests | 116 | 116 | 0 |
+| Automated JavaScript tests | 14 | 14 | 0 |
 
 ## Defects found and resolved
 
@@ -78,6 +78,37 @@ and API. No mock application was used.
 
 17. **One self-worth reflection contained “you should”.**
     - Fixed: rephrased so it does not sound like advice.
+
+18. **After a crisis disclosure, a follow-up such as “yes” could resume normal questioning.**
+    - Fixed: the conversation now holds a safety lane (`crisis`, `medical`, `sensitive`)
+      so follow-ups stay with safety, consent and helplines rather than probing.
+
+19. **Urgent medical/overdose language was missed.**
+    - Fixed: added chest pain, heart attack, stroke, seizure, hearing voices,
+      overdose, “I’m not safe”, threats, goodbye language and “I don’t want to
+      live anymore” to safety routing. A project “plan” is not treated as a
+      suicide plan.
+
+20. **Short real-world openings such as “I’m sad”, “I feel overwhelmed” and
+    “I’m confused” fell through to a generic question.**
+    - Fixed: added sadness, overwhelm and confusion threads with grounded
+      reflections and opening questions.
+
+21. **“Why?” after a question received another probe instead of an answer.**
+    - Fixed: responds without putting an answer in the person’s mouth and invites
+      their own interpretation.
+
+## Real-world sweep
+
+Beyond the supplied 27 cases, the engine was run through short emotional
+openings, crisis follow-ups, medical/overdose language, Hinglish, contradiction,
+sarcasm, criticism, incomplete transcription, topic changes, advice requests,
+silence, and multi-topic drift. The failures found in that sweep are included
+above.
+
+This is **not** exhaustive real-world or clinical validation. It is a broad
+automated and manual engineering pass. Real-user retention, language accuracy
+across devices, and clinical safety still need external validation.
 
 ## Important limitations
 

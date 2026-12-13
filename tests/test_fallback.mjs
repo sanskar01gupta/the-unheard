@@ -162,6 +162,25 @@ run("crisis keeps helplines without a model", () => {
   assert.ok(result.reply.includes("112"));
 });
 
+run("real-world crisis phrasing is safety routed", () => {
+  const result = localRespond("I don't want to live anymore.", { turn: 0 });
+  assert.equal(result.mode, "safety");
+  assert.ok(result.reply.includes("14416"));
+  assert.ok(result.reply.includes("112"));
+});
+
+run("crisis follow-up stays in the safety lane", () => {
+  const first = localRespond("I want to die.", { turn: 0 });
+  assert.equal(first.mode, "safety");
+  const follow = localRespond("yes", {
+    turn: 1,
+    conversation: first.conversation,
+  });
+  assert.equal(follow.mode, "safety");
+  assert.ok(follow.reply.includes("14416"));
+  assert.ok(!follow.reply.toLowerCase().includes("what's been on your mind"));
+});
+
 run("topic labels stay human", () => {
   assert.equal(topicOf("my wife and I are quiet"), "marriage");
 });

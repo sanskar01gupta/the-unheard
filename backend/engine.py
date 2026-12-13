@@ -18,12 +18,21 @@ from . import emotion
 CRISIS_PATTERNS = [
     r"\bkill myself\b", r"\bkilling myself\b", r"\bsuicide\b", r"\bsuicidal\b",
     r"\bend my life\b", r"\bend it all\b", r"\bwant to die\b", r"\bwanna die\b",
-    r"\bno reason to (?:keep )?liv(?:e|ing)\b", r"\bbetter off dead\b", r"\bhang myself\b",
+    r"\bno reason to (?:keep )?liv(?:e|ing)\b",
+    r"\bi (?:don'?t|do not) want to (?:live|be alive)\b",
+    r"\bbetter off dead\b", r"\bhang myself\b",
     r"\bcut myself\b", r"\bself harm\b", r"\bharm myself\b",
     r"\bkhudkhushi\b", r"\batmahatya\b", r"\bkhud ko (?:maar|nuksan)\b",
-    r"\bmarna chaht[ai]\b", r"\bmar jana chaht[ai]\b",
+    r"\bmarna chaht[ai]\b", r"\bmujhe marna hai\b", r"\bmar jaunga\b",
+    r"\bmar jaungi\b", r"\bmar jana chaht[ai]\b",
     r"\bjeena nahi chaht[ai]\b", r"\bkhatam kar(?:na|na chaht[ai])?\b",
     r"\bjaan dena\b", r"\bjaan de (?:dunga|dungi)\b",
+    r"\bi have a plan to (?:kill myself|end my life|die|hurt myself)\b",
+    r"\bi(?:'ve| have) planned (?:my )?(?:suicide|death)\b",
+    r"\bi(?:'m| am) not safe\b", r"\bi don'?t want to be here anymore\b",
+    r"\bgoodbye forever\b", r"\bthis is my last (?:message|goodbye)\b",
+    r"\b(?:took|taking) (?:pills|an overdose)\b", r"\boverdose\b",
+    r"\bsomeone is threatening me\b", r"\b(?:he|she|they) has a gun\b",
 ]
 
 # Medical/clinical-illness signals: the app is not a medical space.
@@ -37,6 +46,8 @@ MEDICAL_PATTERNS = [
     r"\bdepressive disorder\b", r"\bmental disorder\b", r"\bmental health condition\b",
     r"\bneed (?:a )?doctor\b", r"\bneed (?:a )?psychiatrist\b",
     r"\bmedical help\b", r"\bmedical illness\b",
+    r"\bheart attack\b", r"\bchest pain\b", r"\bstroke\b", r"\bseizure\b",
+    r"\bhearing voices\b", r"\bhallucinat", r"\bcancer\b", r"\bpassed out\b",
 ]
 
 # Disclosures of violence or abuse. The reply stays warm and non-clinical, does
@@ -70,7 +81,8 @@ CRISIS_REPLY = (
 MEDICAL_REPLY = (
     "I'm here to listen, but this sounds like something a medical professional should hear. "
     "Please call Tele-MANAS on 14416 (free, 24x7, Government of India) or KIRAN on "
-    "1800-599-0019 for the right support. I'm still here if you want to keep talking."
+    "1800-599-0019 for the right support. If this feels urgent or dangerous, call 112 now. "
+    "I'm still here if you want to keep talking."
 )
 
 # Ordered: the first match wins, so specific topics come before general ones.
@@ -115,6 +127,14 @@ TOPICS: List[Tuple[str, str, List[str]]] = [
         "alone", "lonely", "loneliness", "nobody", "no one", "isolated",
         "empty", "no friends", "unseen", "akela", "akele", "tanhai",
     ]),
+    ("sadness", "feeling low", [
+        "sad", "crying", "cry", "tearful", "feeling low", "feel low",
+        "feels low", "so low", "udaas", "dukhi", "rona",
+    ]),
+    ("overwhelm", "too much at once", [
+        "overwhelmed", "overwhelm", "everything at once", "can't handle",
+        "cannot handle", "all at once", "sab kuch",
+    ]),
     ("health", "your health", [
         "health", "sleep", "insomnia", "tired", "tiredness", "exhausted",
         "exhaustion", "rest", "rested", "burnout", "burnt out", "drained",
@@ -141,6 +161,10 @@ TOPICS: List[Tuple[str, str, List[str]]] = [
         "where i'm heading", "where i am heading", "something is missing",
         "supposed to do", "every day feels the same", "purpose", "meaning",
         "direction", "what i actually want",
+    ]),
+    ("confusion", "the confusion", [
+        "confused", "confusion", "confusing", "unclear", "mixed up",
+        "don't know what to do", "do not know what to do", "samajh nahi",
     ]),
 ]
 
@@ -193,6 +217,16 @@ REFLECTIONS: Dict[str, List[str]] = {
         "It sounds like you've stopped expecting anyone to ask.",
         "That kind of quiet can get loud after a while.",
     ],
+    "sadness": [
+        "Some sadness doesn't need a reason to be real.",
+        "That low feeling sounds like it has been sitting with you.",
+        "You don't have to justify feeling sad.",
+    ],
+    "overwhelm": [
+        "Everything arriving at once is its own kind of heavy.",
+        "It sounds like there is more in front of you than room to hold it.",
+        "When too much is happening, even small things can feel impossible.",
+    ],
     "health": [
         "That tiredness sounds like more than a long week.",
         "You sound tired in a way that sleep doesn't fix.",
@@ -217,6 +251,11 @@ REFLECTIONS: Dict[str, List[str]] = {
         "A life can look fine from the outside and still feel unanswered inside.",
         "It sounds like the question isn't what you have, but what it is for.",
         "Not knowing what you want is uncomfortable, not proof that something is wrong with you.",
+    ],
+    "confusion": [
+        "Not knowing which way to turn is uncomfortable, not a failure.",
+        "It sounds like the pieces are all there, but they don't fit together yet.",
+        "Confusion often means something in you is trying to be understood.",
     ],
     "general": [
         "That sounds like a lot to carry quietly.",
@@ -476,6 +515,16 @@ TOPIC_MOMENT_QUESTIONS: Dict[str, List[str]] = {
         "What does an ordinary evening look like for you?",
         "Who do you wish would check in on you?",
     ],
+    "sadness": [
+        "When did the sadness start feeling heaviest?",
+        "What does a low day look like for you?",
+        "What do you do with it when it arrives?",
+    ],
+    "overwhelm": [
+        "What is taking up the most room right now?",
+        "When did it start feeling like too much?",
+        "What could be set down first, even for a moment?",
+    ],
     "anger": [
         "What happened just before it came up?",
         "What was the moment that set it off?",
@@ -593,6 +642,21 @@ TOPIC_CASES: Dict[str, List[Tuple[str, str]]] = {
         ("outside", "How it looks from outside"),
         ("missing", "What feels missing"),
         ("want", "What you actually want"),
+    ],
+    "sadness": [
+        ("weight", "The weight itself"),
+        ("reason", "What might be underneath it"),
+        ("care", "What care would look like"),
+    ],
+    "overwhelm": [
+        ("loudest", "What is loudest right now"),
+        ("load", "What you are carrying"),
+        ("first", "What could come first"),
+    ],
+    "confusion": [
+        ("pieces", "The pieces that don't fit"),
+        ("choice", "The choice underneath"),
+        ("fear", "What you're afraid of getting wrong"),
     ],
     "general": [
         ("happened", "Something that happened"),
@@ -731,6 +795,10 @@ EMOTION_PATTERNS: List[Tuple[str, List[str]]] = [
     ("sad", [
         r"sad", r"hurt", r"crying", r"cry", r"heavy", r"dukhi", r"low",
     ]),
+    ("confused", [
+        r"confused", r"confusion", r"confusing", r"unclear", r"mixed up",
+        r"don'?t know what to do", r"samajh nahi",
+    ]),
     ("ashamed", [
         r"ashamed", r"embarrass", r"failure", r"useless", r"not good enough",
         r"sharam", r"nalayak",
@@ -774,6 +842,44 @@ def is_sensitive(text: str) -> bool:
 def is_escalating(text: str) -> bool:
     low = (text or "").lower()
     return any(re.search(pattern, low) for pattern in ESCALATION_PATTERNS)
+
+
+def _safety_followup(text: str, risk: str) -> str:
+    """Keep a safety disclosure in a safe lane instead of resuming probing."""
+    low = re.sub(r"\s+", " ", (text or "").lower()).strip()
+    if risk == "crisis":
+        denied = bool(
+            re.search(r"\b(?:no|not safe|unsafe|i'?m not|i am not)\b", low)
+        )
+        affirmed = "safe" in low and not denied
+        if affirmed:
+            return (
+                "I'm really glad you're safe right now. Please stay near someone "
+                "you trust, and call Tele-MANAS 14416 if the thoughts return. "
+                "If you are ever in immediate danger, call 112. I'm still here."
+            )
+        if denied:
+            return (
+                "Thank you for telling me. Please call 112 now if you can, and "
+                "stay with someone you trust. Tele-MANAS 14416 is also open day "
+                "and night. I'm still here with you."
+            )
+        return (
+            "I'm still here. Please tell me honestly: are you safe right now? "
+            "If you are in immediate danger, call 112 now. Tele-MANAS 14416 is "
+            "open day and night. Please stay near someone you trust."
+        )
+    if risk == "medical":
+        return (
+            "I'm still here with you. Please call Tele-MANAS 14416 for the right "
+            "support. If this feels urgent or dangerous, call 112 now. I'm not a "
+            "medical professional, and I don't want you to sit with this alone."
+        )
+    return (
+        "I'm still here with you. You don't have to share any more detail than "
+        "you want to. Please tell someone you trust, or call Tele-MANAS 14416 or "
+        "KIRAN 1800-599-0019. If you are in danger right now, call 112."
+    )
 
 
 def wants_listen_only(text: str) -> bool:
@@ -915,6 +1021,8 @@ def detect_topics(text: str, history: Optional[List[Dict]] = None) -> List[Dict]
         "tired": "health",
         "angry": "anger",
         "ashamed": "selfworth",
+        "sad": "sadness",
+        "confused": "confusion",
     }.get(emotion_key)
     if boost:
         for item in found:
@@ -974,6 +1082,16 @@ def is_sarcastic(text: str) -> bool:
     return any(re.search(pattern, low) for pattern in SARCASM_PATTERNS)
 
 
+def is_why_question(text: str) -> bool:
+    low = re.sub(r"\s+", " ", (text or "").lower()).strip()
+    return bool(
+        re.match(
+            r"^why(?:\s+(?:is that|do you ask|are you asking|does that matter))?\s*\?*$",
+            low,
+        )
+    )
+
+
 def is_topic_change(text: str) -> bool:
     low = re.sub(r"\s+", " ", (text or "").lower()).strip()
     return any(re.search(pattern, low) for pattern in TOPIC_CHANGE_PATTERNS)
@@ -993,8 +1111,6 @@ def looks_incomplete(text: str) -> bool:
     words = WORD_RE.findall(clean)
     if not words:
         return False
-    if len(words) <= 2:
-        return True
     return " ".join(words[-2:]) in INCOMPLETE_ENDINGS or words[-1] in {
         "to", "and", "but", "because", "so", "the", "a", "an", "of", "my",
     }
@@ -1201,6 +1317,14 @@ TOPIC_OPEN_QUESTIONS: Dict[str, List[str]] = {
         "When has the loneliness been loudest lately?",
         "What does an ordinary evening look like for you?",
     ],
+    "sadness": [
+        "When did the sadness start feeling heaviest?",
+        "What has been sitting with you most?",
+    ],
+    "overwhelm": [
+        "What feels like too much right now?",
+        "What is taking up the most room?",
+    ],
     "anger": [
         "What happened just before the anger came up?",
         "Where does the anger usually land?",
@@ -1224,6 +1348,10 @@ TOPIC_OPEN_QUESTIONS: Dict[str, List[str]] = {
     "meaning": [
         "What feels missing, even though the outside looks okay?",
         "When did you start feeling like something was off?",
+    ],
+    "confusion": [
+        "What part of this feels most unclear right now?",
+        "What are the pieces you are trying to fit together?",
     ],
     "general": [
         "What's been on your mind? Start anywhere.",
@@ -1250,6 +1378,7 @@ def _blank_conversation() -> Dict:
         "escalations": 0,
         "next_count": 0,
         "language": "",
+        "risk": "",
     }
 
 
@@ -1309,6 +1438,8 @@ def _normalise_conversation(
         except (TypeError, ValueError):
             state["next_count"] = 0
         state["language"] = str(conversation.get("language") or "")
+        risk = str(conversation.get("risk") or "")
+        state["risk"] = risk if risk in ("crisis", "medical", "sensitive") else ""
         return state
 
     # Older clients do not send state. Derive a safe one from the transcript.
@@ -1869,16 +2000,38 @@ def respond(
     # the conversation on the person's behalf.
     if is_crisis(text):
         state["phase"] = "listening"
+        state["risk"] = "crisis"
         return _out(CRISIS_REPLY, state, action="safety", mode="safety")
     if is_medical(text):
         state["phase"] = "listening"
+        state["risk"] = "medical"
         return _out(MEDICAL_REPLY, state, action="safety", mode="safety")
     if is_sensitive(text):
         state["phase"] = "listening"
+        state["risk"] = "sensitive"
         return _out(SENSITIVE_REPLY, state, action="safety", mode="safety")
 
     if wants_end(text):
         return _end_reply(state, "requested", history + [{"role": "user", "content": text}])
+
+    # Once a safety disclosure happens, do not slip back into ordinary probing.
+    if state.get("risk"):
+        state["phase"] = "listening"
+        return _out(
+            _safety_followup(text, state["risk"]),
+            state,
+            action="safety",
+            mode="safety",
+        )
+
+    if is_why_question(text):
+        state["phase"] = "exploration"
+        return _out(
+            "I don't want to put an answer in your mouth. What do you think is "
+            "underneath it?",
+            state,
+            action="clarify",
+        )
 
     if is_critique(text):
         state["phase"] = "listening"
@@ -2093,7 +2246,7 @@ def respond(
                 llm_allowed=True,
             )
 
-    if len(keys) >= 2 or (keys and overwhelmed):
+    if len(keys) >= 2:
         state["active_topic"] = ""
         state["pending_topics"] = []
         state["depth"] = 0
@@ -2200,6 +2353,7 @@ EMOTION_LINES: Dict[str, str] = {
     "lonely": "Being alone came up more than once.",
     "tired": "Tiredness ran through what you said.",
     "numb": "Some of it sounded held for a long time.",
+    "confused": "Not knowing which way to turn is uncomfortable.",
 }
 
 # Cautious language only. These are possibilities to offer back, never labels
@@ -2213,6 +2367,7 @@ UNDERNEATH_LINES: Dict[str, str] = {
     "lonely": "wanting to be met and not feeling met",
     "tired": "weariness that has gone on longer than rest can fix",
     "numb": "feelings held at a distance",
+    "confused": "not knowing which way to turn",
 }
 
 

@@ -5,9 +5,9 @@ import {
   loadLock,
   saveLock,
   clearLock,
-} from "./store.js?v=40";
-import * as api from "./api.js?v=40";
-import { localRespond, localReflect, topicOf } from "./fallback.js?v=40";
+} from "./store.js?v=41";
+import * as api from "./api.js?v=41";
+import { localRespond, localReflect, topicOf } from "./fallback.js?v=41";
 import {
   speechSupported,
   createRecognizer,
@@ -18,7 +18,7 @@ import {
   voiceName,
   primeSpeech,
   isMobile,
-} from "./voice.js?v=40";
+} from "./voice.js?v=41";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -2734,7 +2734,7 @@ function init() {
   document.addEventListener("keydown", primeSpeech, { once: true, capture: true });
 
   if ("serviceWorker" in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register("/sw.js?v=40").catch(() => {});
+    navigator.serviceWorker.register("/sw.js?v=41").catch(() => {});
   }
 
   if (state.lock.enabled) {

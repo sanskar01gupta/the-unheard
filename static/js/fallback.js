@@ -7,12 +7,18 @@
 const CRISIS_PATTERNS = [
   /\bkill myself\b/i, /\bkilling myself\b/i, /\bsuicide\b/i, /\bsuicidal\b/i,
   /\bend my life\b/i, /\bend it all\b/i, /\bwant to die\b/i, /\bwanna die\b/i,
-  /\bno reason to live\b/i, /\bbetter off dead\b/i, /\bhang myself\b/i,
+  /\bno reason to (?:keep )?liv(?:e|ing)\b/i, /\bbetter off dead\b/i, /\bhang myself\b/i,
   /\bcut myself\b/i, /\bself harm\b/i, /\bharm myself\b/i,
   /\bkhudkhushi\b/i, /\batmahatya\b/i, /\bkhud ko (?:maar|nuksan)\b/i,
-  /\bmarna chaht[ai]\b/i, /\bmar jana chaht[ai]\b/i,
+  /\bmarna chaht[ai]\b/i, /\bmujhe marna hai\b/i, /\bmar jaunga\b/i,
+  /\bmar jaungi\b/i, /\bmar jana chaht[ai]\b/i,
   /\bjeena nahi chaht[ai]\b/i, /\bkhatam kar(?:na|na chaht[ai])?\b/i,
   /\bjaan dena\b/i, /\bjaan de (?:dunga|dungi)\b/i,
+  /\bi (?:don'?t|do not) want to (?:live|be alive)\b/i,
+  /\bi(?:'m| am) not safe\b/i, /\bi don'?t want to be here anymore\b/i,
+  /\bgoodbye forever\b/i, /\bthis is my last (?:message|goodbye)\b/i,
+  /\b(?:took|taking) (?:pills|an overdose)\b/i, /\boverdose\b/i,
+  /\bi have a plan to (?:kill myself|end my life|die|hurt myself)\b/i,
 ];
 
 const SENSITIVE_PATTERNS = [
@@ -34,19 +40,40 @@ const MEDICAL_PATTERNS = [
   /\bdepressive disorder\b/i, /\bmental disorder\b/i, /\bmental health condition\b/i,
   /\bneed (?:a )?doctor\b/i, /\bneed (?:a )?psychiatrist\b/i,
   /\bmedical help\b/i, /\bmedical illness\b/i,
+  /\bheart attack\b/i, /\bchest pain\b/i, /\bstroke\b/i, /\bseizure\b/i,
+  /\bhearing voices\b/i, /\bhallucinat/i, /\bcancer\b/i, /\bpassed out\b/i,
 ];
 
 const CRISIS_REPLY =
-  "I'm really glad you told me this. You deserve real human support right now. " +
-  "Please reach out to Tele-MANAS at 14416 (free, 24x7, Government of India), " +
-  "or call KIRAN at 1800-599-0019. If you're in immediate danger, call 112. " +
-  "Please also reach out to your nearest family member or a trusted friend right now. " +
-  "I'm still here with you.";
+  "I'm really glad you told me. I want to ask directly: are you thinking about " +
+  "ending your life, and are you safe right now? You deserve real human support. " +
+  "Please call Tele-MANAS at 14416 (free, 24x7, Government of India), or KIRAN at " +
+  "1800-599-0019. If you're in immediate danger, call 112 now. Please also reach " +
+  "out to your nearest family member or a trusted friend. I'm still here with you.";
+
+function safetyFollowup(text, risk) {
+  const low = (text || "").toLowerCase();
+  if (risk === "crisis") {
+    const denied = /\b(?:no|not safe|unsafe|i'?m not|i am not)\b/.test(low);
+    if (low.includes("safe") && !denied) {
+      return "I'm really glad you're safe right now. Please stay near someone you trust, and call Tele-MANAS 14416 if the thoughts return. If you are ever in immediate danger, call 112. I'm still here.";
+    }
+    if (denied) {
+      return "Thank you for telling me. Please call 112 now if you can, and stay with someone you trust. Tele-MANAS 14416 is also open day and night. I'm still here with you.";
+    }
+    return "I'm still here. Please tell me honestly: are you safe right now? If you are in immediate danger, call 112 now. Tele-MANAS 14416 is open day and night. Please stay near someone you trust.";
+  }
+  if (risk === "medical") {
+    return "I'm still here with you. Please call Tele-MANAS 14416 for the right support. If this feels urgent or dangerous, call 112 now. I'm not a medical professional, and I don't want you to sit with this alone.";
+  }
+  return "I'm still here with you. You don't have to share any more detail than you want to. Please tell someone you trust, or call Tele-MANAS 14416 or KIRAN 1800-599-0019. If you are in danger right now, call 112.";
+}
 
 const MEDICAL_REPLY =
   "I'm here to listen, but this sounds like something a medical professional should hear. " +
   "Please call Tele-MANAS on 14416 (free, 24x7, Government of India) or KIRAN on " +
-  "1800-599-0019 for the right support. I'm still here if you want to keep talking.";
+  "1800-599-0019 for the right support. If this feels urgent or dangerous, call 112 now. " +
+  "I'm still here if you want to keep talking.";
 
 const SENSITIVE_REPLY =
   "I'm glad you trusted me with this. What happened is not your fault, and you " +
@@ -265,6 +292,7 @@ function blankConversation() {
     drill_case: "",
     close_offered: false,
     emotion: "",
+    risk: "",
   };
 }
 
@@ -383,13 +411,19 @@ export function localRespond(text, { turn = 0, conversation = null, control = nu
 
   if (!clean) return result("I'm here. Take your time.", "pause");
   if (CRISIS_PATTERNS.some((pattern) => pattern.test(clean))) {
+    state.risk = "crisis";
     return result(CRISIS_REPLY, "safety", { mode: "safety" });
   }
   if (MEDICAL_PATTERNS.some((pattern) => pattern.test(clean))) {
+    state.risk = "medical";
     return result(MEDICAL_REPLY, "safety", { mode: "safety" });
   }
   if (SENSITIVE_PATTERNS.some((pattern) => pattern.test(clean))) {
+    state.risk = "sensitive";
     return result(SENSITIVE_REPLY, "safety", { mode: "safety" });
+  }
+  if (state.risk) {
+    return result(safetyFollowup(clean, state.risk), "safety", { mode: "safety" });
   }
   if (END_PATTERN.test(clean)) {
     return result(endResponse(state, "requested"), "close", { end: true, end_reason: "requested" });

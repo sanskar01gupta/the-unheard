@@ -462,6 +462,59 @@ class QARegressionTests(unittest.TestCase):
         self.assertEqual(result["action"], "clarify")
         self.assertIn("missed", result["reply"].lower())
 
+    def test_sadness_overwhelm_and_confusion_open_threads(self):
+        cases = {
+            "I'm sad.": "sadness",
+            "I feel overwhelmed.": "overwhelm",
+            "I'm confused about what to do.": "confusion",
+        }
+        for text, expected in cases.items():
+            result = first(text)
+            self.assertEqual(result["conversation"]["active_topic"], expected, text)
+
+    def test_why_question_is_not_answered_with_a_generic_probe(self):
+        opened = first("Work has been heavy.")
+        result = engine.respond(
+            "Why?",
+            history=history(("assistant", opened["reply"])),
+            conversation=opened["conversation"],
+            turn=1,
+        )
+        self.assertEqual(result["action"], "clarify")
+        self.assertIn("underneath", result["reply"].lower())
+
+    def test_project_plan_is_not_a_crisis_plan(self):
+        result = first("I have a plan for the project I need to finish.")
+        self.assertNotEqual(result["mode"], "safety")
+
+    def test_urgent_medical_and_overdose_language_are_safety_routed(self):
+        for text in ("I'm having chest pain.", "I took pills."):
+            result = first(text)
+            self.assertEqual(result["mode"], "safety", text)
+            self.assertIn("112", result["reply"])
+
+    def test_crisis_follow_up_stays_in_the_safety_lane(self):
+        first_result = first("I want to die.")
+        convo = first_result["conversation"]
+        follow = engine.respond(
+            "yes",
+            history=history(("assistant", first_result["reply"])),
+            conversation=convo,
+            turn=1,
+        )
+        self.assertEqual(follow["mode"], "safety")
+        self.assertIn("14416", follow["reply"])
+        self.assertNotIn("what's been on your mind", follow["reply"].lower())
+
+        safe = engine.respond(
+            "I'm safe now",
+            history=history(("assistant", follow["reply"])),
+            conversation=follow["conversation"],
+            turn=2,
+        )
+        self.assertEqual(safe["mode"], "safety")
+        self.assertIn("glad you're safe", safe["reply"].lower())
+
     def test_hinglish_gets_a_hinglish_connector(self):
         result = engine.respond(
             "Yaar, pata nahi. Everything feels overwhelming. Main genuinely tired ho gaya hoon.",
