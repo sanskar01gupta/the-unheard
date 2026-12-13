@@ -21,6 +21,9 @@ EMOTIONS: List[Tuple[str, str]] = [
     ("lonely", "Lonely"),
     ("overwhelmed", "Overwhelmed"),
     ("confused", "Confused"),
+    ("guilty", "Guilty"),
+    ("exhausted", "Exhausted"),
+    ("empty", "Empty"),
     ("other", "Other"),
 ]
 
@@ -88,6 +91,8 @@ def normalise_state(
         "emotion": emotion,
         "label": label,
         "intensity": intensity,
+        "clarity": _intensity(raw.get("clarity")),
+        "overwhelm": _intensity(raw.get("overwhelm")),
         "custom_emotion": custom,
         "feelings": feelings,
         "feeling_labels": [FEELING_LABELS[key] for key in feelings],
@@ -148,10 +153,24 @@ def transition(
     start = normalise_state(state_a, stage="A")
     end = normalise_state(state_b, stage="B")
     direction, delta, reasons = _direction(start, end)
+    metrics: Dict[str, Any] = {}
+    for field, label in (("clarity", "Clarity"), ("overwhelm", "Overwhelm")):
+        before = start.get(field)
+        after = end.get(field)
+        if before is not None and after is not None:
+            metrics[field] = {
+                "initial": before,
+                "final": after,
+                "delta": after - before,
+                "label": label,
+            }
     return {
         "direction": direction,
         "delta": delta,
         "reasons": reasons,
+        "metrics": metrics,
+        # Clarity and overwhelm are descriptive. They never override the
+        # primary emotion/intensity comparison.
         "initial": start if start["valid"] else None,
         "final": end if end["valid"] else None,
     }

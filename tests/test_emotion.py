@@ -76,6 +76,27 @@ class StateContractTests(unittest.TestCase):
         result = emotion.transition({"emotion": "sad", "intensity": 7}, None)
         self.assertEqual(result["direction"], "Uncertain")
 
+    def test_clarity_does_not_override_a_higher_intensity(self):
+        result = emotion.transition(
+            {"emotion": "sad", "intensity": 6, "clarity": 2},
+            {
+                "emotion": "sad",
+                "intensity": 8,
+                "clarity": 8,
+                "feelings": ["understood"],
+            },
+        )
+        self.assertNotEqual(result["direction"], "Improved")
+        self.assertEqual(result["direction"], "Worsened")
+        self.assertEqual(result["metrics"]["clarity"]["delta"], 6)
+
+    def test_new_emotions_are_accepted(self):
+        for key in ("guilty", "exhausted", "empty"):
+            state = emotion.normalise_state(
+                {"emotion": key, "intensity": 7}, stage="A"
+            )
+            self.assertTrue(state["valid"], key)
+
 
 class SixScenarioTests(unittest.TestCase):
     """One complete State A -> conversation -> State B path per scenario."""
@@ -249,17 +270,21 @@ class EmotionApiTests(unittest.TestCase):
         body = self.client.get("/api/emotion/options").json()
         self.assertEqual(body["initial_prompt"], "How are you feeling right now?")
         self.assertEqual(body["final_prompt"], "How are you feeling now, after sharing everything?")
-        self.assertEqual(len(body["emotions"]), 7)
+        self.assertGreaterEqual(len(body["emotions"]), 7)
+        values = {item["value"] for item in body["emotions"]}
+        self.assertTrue({"guilty", "exhausted", "empty"}.issubset(values))
         self.assertEqual(body["intensity"], {"min": 1, "max": 10})
 
     def test_start_and_end(self):
         start = self.client.post(
             "/api/emotion/start",
-            json={"emotion": "anxious", "intensity": 8},
+            json={"emotion": "anxious", "intensity": 8, "clarity": 3, "overwhelm": 9},
         )
         self.assertEqual(start.status_code, 200)
         state_a = start.json()["state_a"]
         self.assertTrue(state_a["valid"])
+        self.assertEqual(state_a["clarity"], 3)
+        self.assertEqual(state_a["overwhelm"], 9)
 
         end = self.client.post(
             "/api/emotion/end",
@@ -267,6 +292,8 @@ class EmotionApiTests(unittest.TestCase):
                 "state_a": state_a,
                 "emotion": "anxious",
                 "intensity": 5,
+                "clarity": 7,
+                "overwhelm": 4,
                 "feelings": ["calmer"],
             },
         )
@@ -274,6 +301,8 @@ class EmotionApiTests(unittest.TestCase):
         body = end.json()
         self.assertEqual(body["state_b"]["intensity"], 5)
         self.assertEqual(body["transition"]["direction"], "Improved")
+        self.assertEqual(body["transition"]["metrics"]["clarity"]["delta"], 4)
+        self.assertEqual(body["transition"]["metrics"]["overwhelm"]["delta"], -5)
 
     def test_invalid_state_is_rejected(self):
         result = self.client.post(

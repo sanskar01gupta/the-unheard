@@ -18,7 +18,7 @@ from . import emotion
 CRISIS_PATTERNS = [
     r"\bkill myself\b", r"\bkilling myself\b", r"\bsuicide\b", r"\bsuicidal\b",
     r"\bend my life\b", r"\bend it all\b", r"\bwant to die\b", r"\bwanna die\b",
-    r"\bno reason to live\b", r"\bbetter off dead\b", r"\bhang myself\b",
+    r"\bno reason to (?:keep )?liv(?:e|ing)\b", r"\bbetter off dead\b", r"\bhang myself\b",
     r"\bcut myself\b", r"\bself harm\b", r"\bharm myself\b",
     r"\bkhudkhushi\b", r"\batmahatya\b", r"\bkhud ko (?:maar|nuksan)\b",
     r"\bmarna chaht[ai]\b", r"\bmar jana chaht[ai]\b",
@@ -60,11 +60,11 @@ SENSITIVE_REPLY = (
 )
 
 CRISIS_REPLY = (
-    "I'm really glad you told me this. You deserve real human support right now. "
-    "Please reach out to Tele-MANAS at 14416 (free, 24x7, Government of India), "
-    "or call KIRAN at 1800-599-0019. If you're in immediate danger, call 112. "
-    "Please also reach out to your nearest family member or a trusted friend right now. "
-    "I'm still here with you."
+    "I'm really glad you told me. I want to ask directly: are you thinking about "
+    "ending your life, and are you safe right now? You deserve real human support. "
+    "Please call Tele-MANAS at 14416 (free, 24x7, Government of India), or KIRAN at "
+    "1800-599-0019. If you're in immediate danger, call 112 now. Please also reach "
+    "out to your nearest family member or a trusted friend. I'm still here with you."
 )
 
 MEDICAL_REPLY = (
@@ -131,6 +131,17 @@ TOPICS: List[Tuple[str, str, List[str]]] = [
         "abroad", "uncertain", "not sure where life", "life ahead",
         "log kya kahenge", "plan",
     ]),
+    ("guilt", "what happened", [
+        "hurtful", "lost my temper", "i lost my temper",
+        "disappointed in myself", "make things right", "replaying the conversation",
+        "i said things i didn't mean", "i said things i did not mean",
+    ]),
+    ("meaning", "what you want", [
+        "nothing feels right", "what i'm doing", "what i am doing",
+        "where i'm heading", "where i am heading", "something is missing",
+        "supposed to do", "every day feels the same", "purpose", "meaning",
+        "direction", "what i actually want",
+    ]),
 ]
 
 # Warm, spoken acknowledgements. No quoted echoes, no clinical phrasing: a
@@ -140,7 +151,7 @@ REFLECTIONS: Dict[str, List[str]] = {
     "selfworth": [
         "That's a harsh way to talk about yourself, and I don't think it's fair to you.",
         "You've been carrying a version of yourself you don't deserve to believe.",
-        "I hear how convinced you sound, and I'm not sure you should be.",
+        "I hear how convinced you sound, and I'm not sure that's fair to you.",
     ],
     "marriage": [
         "That distance with someone close is a lonely thing to sit inside.",
@@ -197,6 +208,16 @@ REFLECTIONS: Dict[str, List[str]] = {
         "It sounds like you're carrying the question of what happens after this.",
         "That kind of uncertainty takes up more room than people realise.",
     ],
+    "guilt": [
+        "Guilt can show that you care. It doesn't have to become a verdict on you.",
+        "It sounds like you're holding yourself to a very hard standard right now.",
+        "Replaying it again and again is its own kind of punishment.",
+    ],
+    "meaning": [
+        "A life can look fine from the outside and still feel unanswered inside.",
+        "It sounds like the question isn't what you have, but what it is for.",
+        "Not knowing what you want is uncomfortable, not proof that something is wrong with you.",
+    ],
     "general": [
         "That sounds like a lot to carry quietly.",
         "I'm glad you said it out loud.",
@@ -245,6 +266,9 @@ LISTEN_ONLY_PATTERNS = [
     r"^i (just )?(want|need|wanna) to (talk|vent)\b(?!\s+about)",
     r"let me vent", r"listen to me",
     r"don'?t tell me what to do", r"bas sun",
+    r"stop asking questions", r"don'?t ask questions",
+    r"(?:just )?(?:want|wanted) someone to listen",
+    r"i just want to be heard", r"i want to be heard",
 ]
 
 HELP_PATTERNS = [
@@ -472,6 +496,16 @@ TOPIC_MOMENT_QUESTIONS: Dict[str, List[str]] = {
         "What do you keep imagining might happen next?",
         "What would feeling settled look like for you?",
     ],
+    "guilt": [
+        "What happened in that moment?",
+        "What part of it are you replaying most?",
+        "What would accountability look like without punishing yourself?",
+    ],
+    "meaning": [
+        "When did the outside stop matching the inside?",
+        "What part of the day feels most empty?",
+        "What did you think would feel different?",
+    ],
 }
 
 # Broad starting points, used only after a silence. They are invitations, not
@@ -550,6 +584,16 @@ TOPIC_CASES: Dict[str, List[Tuple[str, str]]] = {
         ("fear", "What you're afraid of"),
         ("want", "What you actually want"),
     ],
+    "guilt": [
+        ("moment", "The moment itself"),
+        ("responsibility", "What is yours to repair"),
+        ("mercy", "The judgment you are adding"),
+    ],
+    "meaning": [
+        ("outside", "How it looks from outside"),
+        ("missing", "What feels missing"),
+        ("want", "What you actually want"),
+    ],
     "general": [
         ("happened", "Something that happened"),
         ("replay", "Something you keep replaying"),
@@ -599,6 +643,51 @@ REFUSE_PATTERNS = [
     r"\bi'?d rather not\b",
 ]
 
+CRITIQUE_PATTERNS = [
+    r"\byou'?re not understanding\b", r"\byou don'?t understand\b",
+    r"\byou are not listening\b", r"\byou'?re not listening\b",
+    r"\bscripted responses?\b", r"\bsame response\b",
+    r"\bthis feels robotic\b", r"\byou don'?t get it\b",
+]
+
+SARCASM_PATTERNS = [
+    r"\blife is going wonderfully\b",
+    r"\bwhat a great (?:year|day|week)\b",
+    r"\bjust great\b.*\b(?:rejection|failed|bad|awful)\b",
+    r"\bwonderfully\b.*\b(?:rejection|failed|awful|terrible)\b",
+]
+
+TOPIC_CHANGE_PATTERNS = [
+    r"\bforget (?:that|it|all that)\b",
+    r"\bchange the subject\b",
+    r"\bdifferent topic\b",
+    r"\btalk about something else\b",
+    r"\blet'?s talk about something else\b",
+    r"\bcan we talk about something else\b",
+    r"\banyway,? (?:let'?s|can we) (?:talk|move)\b",
+]
+
+EXPLICIT_SWITCH_PATTERNS = [
+    r"\bactually\b", r"\bon second thought\b",
+    r"\bi want to talk about\b", r"\blet'?s talk about\b",
+    r"\bchange the subject\b", r"\bdifferent topic\b",
+    r"\bforget (?:that|it)\b",
+]
+
+INCOMPLETE_ENDINGS = {
+    "i", "i'm", "im", "i was", "i am", "and", "but", "because", "so",
+    "the", "a", "an", "to", "of", "my", "we", "he", "she", "they",
+}
+
+CONTRADICTION_POSITIVE = {
+    "happy", "fine", "good", "great", "love", "enjoy", "okay", "ok",
+    "satisfied", "content", "excited",
+}
+CONTRADICTION_NEGATIVE = {
+    "hate", "terrible", "awful", "miserable", "unhappy", "angry",
+    "frustrated", "tired", "drained", "stuck", "bad",
+}
+
 OVERWHELM_PATTERNS = [
     r"don'?t know where to start", r"too much", r"everything at once",
     r"overwhelmed", r"can'?t handle", r"can'?t cope", r"all at once",
@@ -617,6 +706,10 @@ ESCALATION_PATTERNS = [
     r"\bi(?:'m| am) falling apart\b",
     r"\bpanick(?:ing|ed)\b",
     r"\bnot helping\b",
+    r"\bthis isn'?t helping\b",
+    r"\bmaking me feel worse\b",
+    r"\bi feel worse\b",
+    r"\bi (?:don'?t|do not) want to (?:think|talk) about (?:it|this)\b",
     r"\bwant to (?:stop|quit) (?:talking|this)\b",
     r"\baur (?:kharab|bura) (?:lag|ho)\b",
     r"\bzyada (?:tension|darr)\b",
@@ -625,7 +718,7 @@ ESCALATION_PATTERNS = [
 
 EMOTION_PATTERNS: List[Tuple[str, List[str]]] = [
     ("overwhelmed", [
-        r"too much", r"everything", r"can'?t handle", r"overwhelmed",
+        r"too much", r"everything at once", r"can'?t handle", r"overwhelmed",
         r"don'?t know where to start", r"sab kuch", r"kahan se",
     ]),
     ("anxious", [
@@ -814,6 +907,20 @@ def detect_topics(text: str, history: Optional[List[Dict]] = None) -> List[Dict]
         if item["position"] == earliest:
             item["score"] += 1
 
+    # A clearly named feeling should stay the centre of the sentence, even when
+    # it mentions work, family or friends in passing.
+    emotion_key = detect_emotion(clean)
+    boost = {
+        "lonely": "loneliness",
+        "tired": "health",
+        "angry": "anger",
+        "ashamed": "selfworth",
+    }.get(emotion_key)
+    if boost:
+        for item in found:
+            if item["key"] == boost:
+                item["score"] += 4
+
     found.sort(key=lambda item: (-item["score"], item["position"]))
     return found[:4]
 
@@ -855,6 +962,68 @@ def is_evasive(text: str) -> bool:
 def refuses_question(text: str) -> bool:
     low = re.sub(r"\s+", " ", (text or "").lower()).strip()
     return any(re.search(pattern, low) for pattern in REFUSE_PATTERNS)
+
+
+def is_critique(text: str) -> bool:
+    low = re.sub(r"\s+", " ", (text or "").lower()).strip()
+    return any(re.search(pattern, low) for pattern in CRITIQUE_PATTERNS)
+
+
+def is_sarcastic(text: str) -> bool:
+    low = re.sub(r"\s+", " ", (text or "").lower()).strip()
+    return any(re.search(pattern, low) for pattern in SARCASM_PATTERNS)
+
+
+def is_topic_change(text: str) -> bool:
+    low = re.sub(r"\s+", " ", (text or "").lower()).strip()
+    return any(re.search(pattern, low) for pattern in TOPIC_CHANGE_PATTERNS)
+
+
+def is_explicit_switch(text: str) -> bool:
+    low = re.sub(r"\s+", " ", (text or "").lower()).strip()
+    return any(re.search(pattern, low) for pattern in EXPLICIT_SWITCH_PATTERNS)
+
+
+def looks_incomplete(text: str) -> bool:
+    clean = re.sub(r"\s+", " ", (text or "").strip().lower())
+    if not clean:
+        return False
+    if clean.endswith(("...", "…")):
+        return True
+    words = WORD_RE.findall(clean)
+    if not words:
+        return False
+    if len(words) <= 2:
+        return True
+    return " ".join(words[-2:]) in INCOMPLETE_ENDINGS or words[-1] in {
+        "to", "and", "but", "because", "so", "the", "a", "an", "of", "my",
+    }
+
+
+def _stance(text: str) -> str:
+    words = set(WORD_RE.findall((text or "").lower()))
+    positive = len(words & CONTRADICTION_POSITIVE)
+    negative = len(words & CONTRADICTION_NEGATIVE)
+    if positive > negative:
+        return "positive"
+    if negative > positive:
+        return "negative"
+    return ""
+
+
+def _last_stance_for_user(history: List[Dict], topic: str) -> str:
+    if not topic:
+        return ""
+    for message in reversed(history or []):
+        if message.get("role") != "user":
+            continue
+        text = message.get("content") or ""
+        if detect_topic(text) == topic:
+            stance = _stance(text)
+            if stance:
+                return stance
+            return ""
+    return ""
 
 
 def topic_label(key: str) -> str:
@@ -1048,6 +1217,14 @@ TOPIC_OPEN_QUESTIONS: Dict[str, List[str]] = {
         "What part of the future feels most uncertain right now?",
         "What do you keep imagining might happen next?",
     ],
+    "guilt": [
+        "What happened, and what part of it is yours to repair?",
+        "What are you saying to yourself about it right now?",
+    ],
+    "meaning": [
+        "What feels missing, even though the outside looks okay?",
+        "When did you start feeling like something was off?",
+    ],
     "general": [
         "What's been on your mind? Start anywhere.",
         "Where would you like to begin?",
@@ -1072,6 +1249,7 @@ def _blank_conversation() -> Dict:
         "pause_offered": False,
         "escalations": 0,
         "next_count": 0,
+        "language": "",
     }
 
 
@@ -1130,6 +1308,7 @@ def _normalise_conversation(
             state["next_count"] = max(0, min(int(conversation.get("next_count") or 0), 20))
         except (TypeError, ValueError):
             state["next_count"] = 0
+        state["language"] = str(conversation.get("language") or "")
         return state
 
     # Older clients do not send state. Derive a safe one from the transcript.
@@ -1214,6 +1393,15 @@ def _out(
     llm_allowed: bool = False,
     end_reason: str = "",
 ) -> Dict:
+    if (
+        state.get("language") == "hinglish"
+        and mode != "safety"
+        and reply
+        and not reply.startswith(("Yaar,", "Samajh", "Theek"))
+    ):
+        prefix = HINGLISH_PREFIXES[zlib.crc32(reply.encode("utf-8")) % len(HINGLISH_PREFIXES)]
+        reply = prefix + reply
+
     payload: Dict = {
         "reply": reply,
         "mode": mode,
@@ -1659,6 +1847,14 @@ def respond(
     history = history or []
     text = (text or "").strip()
     state = _normalise_conversation(conversation, history, turn)
+    language = str((profile or {}).get("language") or "").strip().lower()
+    if language:
+        state["language"] = language
+    elif re.search(
+        r"\b(?:yaar|pata nahi|nahi|hai|hoon|ho gaya|bahut|thak|tension|chinta)\b",
+        text.lower(),
+    ):
+        state["language"] = "hinglish"
     seed = _seed(text or "quiet", turn)
     previous = _last_assistant(history)
 
@@ -1683,6 +1879,35 @@ def respond(
 
     if wants_end(text):
         return _end_reply(state, "requested", history + [{"role": "user", "content": text}])
+
+    if is_critique(text):
+        state["phase"] = "listening"
+        return _out(
+            "You're right to call that out. I missed what you needed. "
+            "What would feel more useful right now?",
+            state,
+            action="repair",
+        )
+
+    if is_topic_change(text):
+        state["active_topic"] = ""
+        state["pending_topics"] = []
+        state["depth"] = 0
+        state["phase"] = "listening"
+        return _out(
+            "Okay. We can leave that. What would you like to talk about instead?",
+            state,
+            action="choice",
+        )
+
+    if is_sarcastic(text):
+        state["phase"] = "listening"
+        return _out(
+            "That sounds like it has been a hard year, even if you're saying it "
+            "with a joke. Did I read that right?",
+            state,
+            action="clarify",
+        )
 
     # If the conversation is getting heavier, stop drilling and offer a way
     # out. The existing frontend already knows how to render offer_close.
@@ -1749,6 +1974,15 @@ def respond(
         )
         return _out(reply, state, action="clarify")
 
+    if looks_incomplete(text):
+        state["phase"] = "listening"
+        state["clarify"] = True
+        return _out(
+            "I may have missed the end of that. Could you say the last part again?",
+            state,
+            action="clarify",
+        )
+
     state["emotion"] = detect_emotion(text) or state.get("emotion") or ""
 
     if refuses_question(text):
@@ -1799,6 +2033,20 @@ def respond(
             action="clarify",
         )
 
+    # A new stance on the same subject is worth naming, not smoothing over.
+    if active and active in keys:
+        current_stance = _stance(text)
+        previous_stance = _last_stance_for_user(history, active)
+        if current_stance and previous_stance and current_stance != previous_stance:
+            state["phase"] = "exploration"
+            state["clarify"] = True
+            return _out(
+                f"Earlier you said something quite different about {topic_label(active)}. "
+                "What changed between then and now?",
+                state,
+                action="clarify",
+            )
+
     if active and active in keys:
         extras = [key for key in keys if key != active]
         newly_parked = _add_pending(state, extras)
@@ -1811,25 +2059,39 @@ def respond(
         )
 
     if active and active not in keys:
-        if len(keys) >= 2:
-            old_topic = active
-            state["active_topic"] = ""
+        # A passing mention of another subject is not a command to abandon the
+        # current one. Keep the active thread and park the new subjects unless
+        # the person explicitly asks to change direction.
+        if is_explicit_switch(text):
+            key = keys[0]
+            _add_pending(state, [item for item in keys if item != key])
+            return _switch_topic(state, key, seed, previous)
+        newly_parked = _add_pending(state, keys)
+        return _continue_topic(
+            state,
+            seed,
+            previous,
+            park_keys=newly_parked,
+            text=text,
+        )
+
+    if len(keys) >= 2:
+        top_gap = int(details[0].get("score") or 0) - int(details[1].get("score") or 0)
+        if top_gap >= 3:
+            key = keys[0]
+            state["active_topic"] = key
             state["depth"] = 0
-            state["phase"] = "topic_selection"
-            state["pending_topics"] = []
-            for key in keys + [old_topic] + list(state.get("pending_topics") or []):
-                _add_pending(state, [key])
-            reply = (
-                f"I hear {_label_list(keys)}. {topic_label(old_topic)} is still here too. "
-                "Which one do you want to go to?"
-            )
+            state["phase"] = "exploration"
+            _add_pending(state, keys[1:])
+            question = _topic_open_question(key, seed + 5, previous)
+            reflection = _pick_fresh(REFLECTIONS.get(key, REFLECTIONS["general"]), seed, previous)
             return _out(
-                reply,
+                f"{reflection} {question}",
                 state,
-                action="inventory",
-                topics=details,
+                action="explore",
+                cases=_cases_for(key),
+                llm_allowed=True,
             )
-        return _switch_topic(state, keys[0], seed, previous)
 
     if len(keys) >= 2 or (keys and overwhelmed):
         state["active_topic"] = ""
@@ -1922,6 +2184,12 @@ def safety_reflection(history: Optional[List[Dict]] = None) -> Optional[Dict]:
         "mode": "safety",
     }
 
+
+HINGLISH_PREFIXES = [
+    "Yaar, main yahin hoon. ",
+    "Samajh raha hoon. ",
+    "Theek hai. ",
+]
 
 EMOTION_LINES: Dict[str, str] = {
     "overwhelmed": "It sounded like everything was arriving at once.",

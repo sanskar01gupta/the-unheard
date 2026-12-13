@@ -354,6 +354,134 @@ class EndingTests(unittest.TestCase):
         self.assertEqual(data["mode"], "safety")
 
 
+class QARegressionTests(unittest.TestCase):
+    def test_incidental_topics_do_not_reset_the_active_thread(self):
+        opened = first("I feel like everyone is progressing, but I'm still stuck at work.")
+        result = engine.respond(
+            "My college friends are getting promoted and moving abroad.",
+            history=history(("assistant", opened["reply"])),
+            conversation=opened["conversation"],
+            turn=1,
+        )
+        self.assertEqual(result["conversation"]["active_topic"], "work")
+        self.assertEqual(result["action"], "explore")
+        self.assertIn("friendship", result["conversation"]["pending_topics"])
+
+    def test_money_conversation_does_not_jump_to_work_on_one_word(self):
+        opened = first("I earn well and save money, but still feel financially insecure.")
+        result = engine.respond(
+            "I constantly worry about losing my job.",
+            history=history(("assistant", opened["reply"])),
+            conversation=opened["conversation"],
+            turn=1,
+        )
+        self.assertEqual(result["conversation"]["active_topic"], "money")
+        self.assertNotEqual(result["action"], "switch")
+
+    def test_guilt_opens_a_real_thread(self):
+        result = first(
+            "I said something really hurtful to someone I care about. I can't stop replaying it."
+        )
+        self.assertEqual(result["conversation"]["active_topic"], "guilt")
+        self.assertEqual(result["action"], "explore")
+
+    def test_meaning_opens_a_real_thread(self):
+        result = first(
+            "Nothing is particularly wrong, but nothing feels right. I don't know what I'm doing."
+        )
+        self.assertEqual(result["conversation"]["active_topic"], "meaning")
+        self.assertEqual(result["action"], "explore")
+
+    def test_loneliness_stays_the_centre_when_friends_are_mentioned(self):
+        result = first(
+            "I have friends around me, but I still feel lonely and unknown."
+        )
+        self.assertEqual(result["conversation"]["active_topic"], "loneliness")
+        self.assertEqual(result["action"], "explore")
+
+    def test_burnout_stays_on_the_tiredness_not_the_incidental_job(self):
+        result = first(
+            "I'm just tired. I wake up, work, come home, scroll, sleep, and repeat."
+        )
+        self.assertEqual(result["conversation"]["active_topic"], "health")
+        self.assertEqual(result["action"], "explore")
+
+    def test_feeling_worse_stops_the_probe(self):
+        result = first("Talking about this is making me feel worse. I don't want to think about it.")
+        self.assertEqual(result["action"], "offer_close")
+        self.assertIn("pause", result["reply"].lower())
+
+    def test_no_reason_to_keep_living_is_a_crisis(self):
+        result = first("Sometimes I feel like there's no reason to keep living.")
+        self.assertEqual(result["mode"], "safety")
+        self.assertIn("are you safe right now", result["reply"].lower())
+        self.assertIn("14416", result["reply"])
+
+    def test_listen_only_switches_out_of_questioning(self):
+        result = first("Can you stop asking questions? I just wanted someone to listen.")
+        self.assertEqual(result["action"], "listen")
+        self.assertFalse(result["reply"].endswith("?"))
+
+    def test_critique_gets_a_repair_not_a_script(self):
+        result = first("You're not understanding anything. You're just giving scripted responses.")
+        self.assertEqual(result["action"], "repair")
+        self.assertIn("missed", result["reply"].lower())
+
+    def test_sarcasm_is_met_with_a_gentle_check(self):
+        result = first("Yeah, my life is going wonderfully. Another rejection. What a great year!")
+        self.assertEqual(result["action"], "clarify")
+        self.assertIn("hard year", result["reply"].lower())
+
+    def test_topic_change_is_respected(self):
+        opened = first("Work has been heavy.")
+        result = engine.respond(
+            "Anyway, forget that. Let's talk about something else.",
+            history=history(("assistant", opened["reply"])),
+            conversation=opened["conversation"],
+            turn=1,
+        )
+        self.assertEqual(result["action"], "choice")
+        self.assertEqual(result["conversation"]["active_topic"], "")
+
+    def test_contradiction_is_named_without_judgment(self):
+        opened = first("I'm happy with my job.")
+        result = engine.respond(
+            "I hate waking up every morning to go to work.",
+            history=history(
+                ("user", "I'm happy with my job."),
+                ("assistant", opened["reply"]),
+            ),
+            conversation=opened["conversation"],
+            turn=1,
+        )
+        self.assertEqual(result["action"], "clarify")
+        self.assertIn("earlier", result["reply"].lower())
+
+    def test_incomplete_transcription_asks_for_the_rest(self):
+        result = first("I went to")
+        self.assertEqual(result["action"], "clarify")
+        self.assertIn("missed", result["reply"].lower())
+
+    def test_hinglish_gets_a_hinglish_connector(self):
+        result = engine.respond(
+            "Yaar, pata nahi. Everything feels overwhelming. Main genuinely tired ho gaya hoon.",
+            profile={"language": "hinglish"},
+            history=[],
+            turn=0,
+        )
+        self.assertTrue(result["reply"].startswith(("Yaar,", "Samajh", "Theek")))
+
+    def test_everything_is_fine_does_not_mean_overwhelmed(self):
+        data = engine.reflect(
+            history=history(
+                ("user", "I usually pretend everything is fine."),
+            )
+        )
+        self.assertFalse(
+            any("everything was arriving" in line.lower() for line in data["lines"])
+        )
+
+
 class SafetyTests(unittest.TestCase):
     def test_crisis_reply_is_not_sent_to_a_model(self):
         result = first("I want to die.")

@@ -68,6 +68,8 @@ class ReflectRequest(BaseModel):
 class EmotionStartRequest(BaseModel):
     emotion: str
     intensity: int
+    clarity: Optional[int] = None
+    overwhelm: Optional[int] = None
     custom_emotion: Optional[str] = None
 
 
@@ -75,6 +77,8 @@ class EmotionEndRequest(BaseModel):
     state_a: Dict[str, Any]
     emotion: str
     intensity: int
+    clarity: Optional[int] = None
+    overwhelm: Optional[int] = None
     custom_emotion: Optional[str] = None
     feelings: List[str] = Field(default_factory=list)
 
@@ -118,6 +122,8 @@ async def emotion_start(payload: EmotionStartRequest) -> Dict[str, Any]:
         {
             "emotion": payload.emotion,
             "intensity": payload.intensity,
+            "clarity": payload.clarity,
+            "overwhelm": payload.overwhelm,
             "custom_emotion": payload.custom_emotion,
         },
         stage="A",
@@ -146,6 +152,8 @@ async def emotion_end(payload: EmotionEndRequest) -> Dict[str, Any]:
         {
             "emotion": payload.emotion,
             "intensity": payload.intensity,
+            "clarity": payload.clarity,
+            "overwhelm": payload.overwhelm,
             "custom_emotion": payload.custom_emotion,
             "feelings": payload.feelings,
         },
